@@ -9,9 +9,9 @@
     "maibot-plugin-sdk": "2.23.0"
   },
   "sources": {
-    "prompts/en-US/main/agent/maisaka_subagent.prompt": "b85d2fda4fe3b36bc2a9884a3a167c30b6f511e395d52e575335c6c306ee76bc",
-    "prompts/ja-JP/main/agent/maisaka_subagent.prompt": "f882e349ee2a58e84a75a0c4daa70eb0776c948effb45f597730a1f11bf715ba",
-    "prompts/zh-CN/main/agent/maisaka_subagent.prompt": "1fa4be55c9c6eb0b31c7d59656876be6ac67a2461e6e13ddbfae176e255c2e75",
+    "prompts/en-US/main/agent/maisaka_subagent.prompt": "483b5c16caee1d954cd7a4e7b6a4fb08e20c47f186cca088a75d04825d31673e",
+    "prompts/ja-JP/main/agent/maisaka_subagent.prompt": "6751d5876327ad3c2a3278404fa060fffaec9a859d9a4346c4c59f758c0fd8ba",
+    "prompts/zh-CN/main/agent/maisaka_subagent.prompt": "c16ce9599273158183df0acea9eaeb5e2bb13062dc208d2043c9ea710ca6779e",
     "src/chat/message_receive/bot.py": "aec41897cc4ce92ce26ca2b09c67c70cdb3c157a79b41ee731f0a2039f8910e4",
     "src/chat/message_receive/chat_manager.py": "3a5cf7b6060b53370fd30f8a0ef9742c1871d41de5c4d1d875d71411a139cf35",
     "src/chat/replyer/maisaka_generator_base.py": "34196133d74090e606ace3e8063c66362867f281d0a5ca229ce35c0e0a488fcc",
