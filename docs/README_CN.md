@@ -74,9 +74,9 @@ MaiSaka 不仅仅是一个机器人，不仅仅是一个可以帮你完成任务
 
 **fork版本与验证：[维护状态](../NEKO_FORK.md#当前维护状态)**
 
-- **发布**：[Release](https://github.com/Mai-with-u/MaiBot/releases/) 页面展示了最新发布的正式版。
+- **[上游正式发行版](https://github.com/Mai-with-u/MaiBot/releases/)**
 
-- **[部署教程](https://docs.maibot.chat/manual/)**
+- **[上游部署教程](https://docs.maibot.chat/manual/)**
 
 - **方便使用的麦麦启动器下载 (Windows/MAC)**：[Maibot-OK](https://github.com/Mai-with-u/MaiBotOneKey/releases/)
 
@@ -164,6 +164,6 @@ MaiSaka 不仅仅是一个机器人，不仅仅是一个可以帮你完成任务
 ## 📌 注意事项 & License
 
 > [!IMPORTANT]
-> 使用前请阅读 [用户协议 (EULA)](../EULA.md) 和 [隐私协议](../PRIVACY.md)。AI 生成内容请仔细甄别。
+> 使用前请阅读 [使用须知与风险告知](../EULA.md) 和 [隐私说明](../PRIVACY.md)。AI 生成内容请仔细甄别。
 
 **License**: GPL-3.0

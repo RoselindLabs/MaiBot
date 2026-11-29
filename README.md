@@ -1,6 +1,6 @@
-> **Neko maintenance fork**, not an official MaiBot release. The upstream baseline, SDK, Dashboard and deployed revision are listed in [current status](NEKO_FORK.md#当前维护状态).
-> Start with [current status](NEKO_FORK.md#当前维护状态), [release boundaries](NEKO_FORK.md#发布与迁移边界) and the [patch ledger](NEKO_FORK.md#升级补丁台账稳定id). Versions and validated fork revisions are maintained there, not in duplicated deployment summaries.
-> Maintained by [RoselindLabs](https://github.com/RoselindLabs). Private self-echo fixes require the matching [maintained QQ adapter](https://github.com/RoselindLabs/maibot-snowluma-adapter) and a Dashboard built from the deployed commit. Source HEAD is not a production deployment record.
+> **Neko maintenance fork**, maintained by [RoselindLabs](https://github.com/RoselindLabs). [Current status](NEKO_FORK.md#当前维护状态) lists the upstream baseline, locked dependencies and deployed revision.
+> Maintenance: [release boundaries](NEKO_FORK.md#发布与迁移边界) · [stable patch ledger](NEKO_FORK.md#升级补丁台账稳定id) · [history](docs/NEKO_HISTORY.md). Source HEAD is not a production deployment record.
+> The [maintained QQ adapter](https://github.com/RoselindLabs/maibot-snowluma-adapter) supplies the actual private-chat peer on self-echo. The Dashboard display fixes require a build from the matching source tree.
 > No production configuration, chat data or credentials are included.
 
 <a id="-双语--bilingual"></a>
@@ -25,7 +25,7 @@
     <a href="https://status.maibot.top"><picture><source media="(prefers-color-scheme: dark)" srcset="https://status.maibot.top/card/stat-plugins.svg?theme=night"><img src="https://status.maibot.top/card/stat-plugins.svg" alt="上架插件" width="24%"></picture></a>
   </p>
 
-  <p><strong>MaiBot 1.4.3</strong> &middot; WebUI 1.10.3</p>
+  <p><a href="NEKO_FORK.md#当前维护状态"><strong>Neko fork 当前维护状态 · Maintenance status</strong></a></p>
 
   <!-- Badges Row -->
   <p>
@@ -85,11 +85,11 @@ MaiSaka 不仅仅是一个机器人，不仅仅是一个可以帮你完成任务
 维护修订、源码验证和稳定补丁实现/测试入口见[补丁台账](NEKO_FORK.md#升级补丁台账稳定id)，旧验收见[历史记录](docs/NEKO_HISTORY.md)；实例记录独立管理。
 <sub><sup>See the patch ledger for fork revisions, validation and maintained behavior; instance records are managed separately.</sup></sub>
 
-- **发布**：[Release](https://github.com/Mai-with-u/MaiBot/releases/) 页面展示了最新发布的正式版。
-  <sub><sup><strong>Download</strong>: Visit the <a href="https://github.com/Mai-with-u/MaiBot/releases/">Release</a> page to get the latest version.</sup></sub>
+- **[上游正式发行版](https://github.com/Mai-with-u/MaiBot/releases/)**
+  <sub><sup><strong><a href="https://github.com/Mai-with-u/MaiBot/releases/">Official upstream releases</a></strong></sup></sub>
 
-- **[部署教程](https://docs.maibot.chat/manual/)**
-<sub><sup>Deployment Guide</sup></sub>
+- **[上游部署教程](https://docs.maibot.chat/manual/)**
+<sub><sup>Upstream deployment guide</sup></sub>
 
 - **方便使用的麦麦启动器下载 (Windows/MAC)**：[Maibot-OK](https://github.com/Mai-with-u/MaiBotOneKey/releases/)  
   <sub><sup><strong>Launcher</strong>: <a href="https://github.com/Mai-with-u/MaiBotOneKey/releases/">Maibot OneKey</a></sup></sub>
@@ -195,7 +195,7 @@ MaiSaka 不仅仅是一个机器人，不仅仅是一个可以帮你完成任务
 <picture><source media="(prefers-color-scheme: dark)" srcset="depends-data/readme/sec-notice-night.svg"><img src="depends-data/readme/sec-notice-day.svg" alt="注意事项 &amp; License" width="100%"></picture>
 
 > [!IMPORTANT]
-> 使用前请阅读 [用户协议 (EULA)](EULA.md) 和 [隐私协议](PRIVACY.md)。AI 生成内容请仔细甄别。  
-> <sub><sup>Please read the <a href="EULA.md">End User License Agreement (EULA)</a> and <a href="PRIVACY.md">Privacy Policy</a> before use. Please evaluate AI-generated content carefully.</sup></sub>
+> 使用前请阅读 [使用须知与风险告知](EULA.md) 和 [隐私说明](PRIVACY.md)。AI 生成内容请仔细甄别。<br>
+> <sub><sup>Please read the <a href="EULA.md">Usage Notice and Risk Disclosure</a> and <a href="PRIVACY.md">Privacy Notice</a> before use. Please evaluate AI-generated content carefully.</sup></sub>
 
 **License**: GPL-3.0

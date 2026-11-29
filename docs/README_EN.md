@@ -74,9 +74,9 @@ MaiSaka is more than just a bot, and more than a "helpful assistant" that comple
 
 **Fork version and verification: [maintenance status](../NEKO_FORK.md#当前维护状态)**
 
-- **Download**: Visit the [Release](https://github.com/Mai-with-u/MaiBot/releases/) page to get the latest version.
+- **[Official upstream releases](https://github.com/Mai-with-u/MaiBot/releases/)**
 
-- **[Deployment Guide](https://docs.maibot.chat/manual/)**
+- **[Upstream deployment guide](https://docs.maibot.chat/manual/)**
 
 - **Easy-to-use MaiBot launcher (Windows/macOS)**: [Maibot-OK](https://github.com/Mai-with-u/MaiBotOneKey/releases/)
 
@@ -164,6 +164,6 @@ Contributions are welcome. Please read the [Contribution Guide](CONTRIBUTE.md) f
 ## 📌 Notice & License
 
 > [!IMPORTANT]
-> Please read the [End User License Agreement (EULA)](../EULA.md) and [Privacy Policy](../PRIVACY.md) before use. Please evaluate AI-generated content carefully.
+> Please read the [Usage Notice and Risk Disclosure](../EULA.md) and [Privacy Notice](../PRIVACY.md) before use. Please evaluate AI-generated content carefully.
 
 **License**: GPL-3.0

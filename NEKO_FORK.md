@@ -17,27 +17,24 @@
 | 边界 | 当前依据 |
 | --- | --- |
 | 上游基线 | [正式 v1.4.9](https://github.com/Mai-with-u/MaiBot/releases/tag/v1.4.9)／`8bcdd666dc6e490b41cadf0dd31532882bdea623` |
-| 已部署业务修订 | `c2acfe167cbfc9395e5f16873efbdbdb9c575271`，匹配同一 Dashboard 源码树；[本次上线记录](docs/NEKO_HISTORY.md#release-149) |
-| 源码依赖 | SDK 保持 2.23.0，Dashboard 1.10.9；锁只更新宿主与 Dashboard |
-| 源码配置及库版本 | 主配置 8.16.43（与官方 8.16.42 区分）、模型任务 1.17.31、公共目录 3.0.0；官方主库 55→56→57→63，记忆元库 31 |
-| 适配器 | 无 SnowLuma 或独立 Telegram 配套升版要求，N17 仍撤回 |
+| fork 集成提交 | `858a76060` |
+| 已部署业务修订 | `c2acfe167cbfc9395e5f16873efbdbdb9c575271`；[同 SHA 门禁、Dashboard 制品与上线记录](docs/NEKO_HISTORY.md#release-149) |
+| 锁定依赖 | SDK 2.23.0、Dashboard 1.10.9 |
+| 配置结构 | 主配置 8.16.43（官方 8.16.42）、模型任务 1.17.31（官方 1.17.30）、公共模型目录 3.0.0 |
+| 已部署库版本 | 主库 63（由 55 迁移）、记忆元库 31 |
+| 适配器 | 本批无 SnowLuma 或外置 Telegram 配套升版要求；N17 仍撤回 |
 
 ### 1.4.9 合并决定
 
 - **N01/N02/N03/N05/N06/N09/N10/N12/N19/N20 keep**：保真实会话与发送回执、表达预算、可信工具身份、uv 来源诊断、RPC 与 GIF 边界、三语检索提示、Host 同源及绝对期限、官方日程 opt-in。新版资源接口按现有授权使用，默认不新增插件权限。
-- **N04/N11/N15/N16/N21 port**：保严格摘要、普通聊天最多两次消息打断、共享 Focus 失败后等新输入、至多 8 批只读恢复、10 秒补判及请求局部进度。桌宠私密输入不留给后续摘要。全量工具声明仅处理当前 `Action` 阶段获授权工具，默认仍沿既有发现策略。
+- **N04/N11/N15/N16/N21 port**：保严格摘要、普通聊天最多两次消息打断、共享 Focus 失败后等新输入、至多 8 批只读恢复、10 秒补判及请求局部进度。桌宠私密输入不留给后续摘要。`capabilities.load_all_tools` 默认 `false`，普通聊天和共享 Focus 保留授权内的渐进发现；显式开启才在 `Action` 阶段直接声明全部可用工具，Focus 仍按目标成员授权路由。
 - **N07/N08/N14/N22 port**：桌宠隐私快照早退先于 Gemini 诊断；保三态备用和模型引用保护、现有 `emoji`/`utils` 任务及空 `tts` 分工。Anthropic 可选；仅定向更新宿主与 Dashboard 锁。
 - **N13/N18/N23 port**：接收新版观察与创意附件提示，保正式消息去重、真实成员任务关联及普通 Replyer 的逐行历史 Hook。**N17 retired**：保持外置 Telegram 接管。
-- 采用普通群聊调整后频率平方和新版近期话题召回，配置的显式值照旧，缺项由上游默认补齐。不另建迁移测试；沿用官方迁移和既有发布门禁。
+- 采用上游普通群聊的查看概率（调整后频率的平方）与长期记忆逻辑：普通群聊按近期话题召回，私聊沿用印象检索，N22 保留印象生成的 `utils` 分工。长期记忆和启发式召回两个开关均保留显式值，缺项采用上游的开启默认。迁移沿官方路径和既有发布门禁。
 
 ### 1.4.8 合并决定
 
-- **N01、N05、N09 keep**：接收内置 QQ 适配器的 OpenID 映射和可选插件 Provider `formats` 声明；不替换正式会话身份、Files 可信来源或原 RPC 媒体协商和双向帧上限。
-- **N02 port、N23 keep**：接收原生语音与语音回放；发送时仍按实际分段出回执。纯语音即使有转录也不附引用、不抢后续文字的目标引用。普通 Replyer 仍按可见同会话历史行回补。新增 `tts` 分工默认空，不替代已有语音插件；显式请求原生合成时已含语音会在发送前失败。收到或发出的原始音频可按内容存入实例 `data/voices/`，与是否启用合成无关。
-- **N04 port；N11、N15、N16 keep**：普通群聊采用官方按批查看、低频轮数额度与欠债、一次静默/定时等待判定；保留按逻辑回合的内部压力保护、普通聊天有限打断和请求局部进度。私聊到期唤醒、共享 Focus 失败等新输入和只读恢复各按原职责。官方已撤除 30–300 后端硬范围，保留可输入超界条数的维护界面及有限恢复，不整项退役 N11。
-- **N08、N14、N22 port**：合入 `asr`/`tts` 类型、语音分工和新版模型界面，保 N08 任务内生成模型回落、N22 显式 emoji 模型及旧分工；不自动选择语音模型。更新可复现依赖、来源清单与对应合同。
-- **N13、N18、N20、N21 keep**：接收观察页语音回放/检查器布局、日程发起人字段；保自身回传去重、共享子代理归属、授权内工具发现和日程默认关闭（关闭时不读写或投递旧事项）。
-- **N03、N06、N07、N10、N12、N19 keep**：表达整链预算、uv 来源诊断、Gemini 脱敏、GIF 帧边界、三语子代理证据和 Host 会话/来源检查未被等价替换。**N17 retired**：不恢复。
+当批取舍见 [1.4.8 合并决定存档](docs/NEKO_HISTORY.md#decisions-148)，上线证据见 [1.4.8 历史记录](docs/NEKO_HISTORY.md#release-148)。
 
 ### 1.4.6 合并决定
 
@@ -50,23 +47,7 @@
 
 ### 1.4.5 已授权的集成取舍
 
-当批验证与上线证据见[11 月 15 日发布记录](docs/NEKO_HISTORY.md#release-145)。
-
-<details>
-<summary>展开 1.4.5 当时的合并决定</summary>
-
-- **N01/N02/N05/N09 port**：新增聊天迁移入站闸门仍使用真实私聊对端；新reply/wait、`chat_anlyze`及无目标回复保精确分段回执/纯语音不引用；新参数过滤及顶层scope声明不替代可信工具身份；新RPC封套保双32MiB及媒体表协商。
-- **N03 keep；N04/N11 port**：表达整链20秒不变，保严格摘要必填字段/禁止额外字段及单次逻辑摘要请求，不采用上游任意异常后的第二次纠正请求。恢复仍最多8批、全批原子提交、失败保原输入/水位，unknown不重放。
-- **N08 port**：保首候选/明确拦截及legacy_grok/custom/disabled；普通model_list引用可沿上游删除流程清理，但造成任何Bot的custom目标失效时拒绝，不静默换模式或清目标。fork与上游1.17.26内容不同，新模型配置升1.17.27，缺失维护字段沿旧默认，无新增UpgradeHook。
-- **N06/N07/N10 keep；N12 port**：uv来源兼容、有界脱敏诊断、GIF剩余边界均保留；子代理证据要求迁到`prompts/{zh-CN,en-US,ja-JP}/main/maisaka_subagent.prompt`，不保失效内联常量。
-- **N13/N15/N16/N18 port**：保正式消息显示去重、普通群私两次打断、请求局部进度与共享Focus子代理不可变归属。采用上游无工具动作补判：可能增加一次fast_model请求及至多10秒等待，失败仍遵守N11新输入唤醒；只读恢复不触发补判。
-- **N14 port**：仅定向更新宿主/SDK/Dashboard，其余锁定包保持；保留上游移除但现行门禁仍使用的依赖源回归。N17继续撤销，没有现存补丁完整退役。
-- **N19 host-origin**：恢复Host原有等价同源写入及代理检查，cookie和`X-MaiBot-Host: 1`不变，不把上游删除检查作为登录兼容修复直接接收。
-- **N20 schedule-opt-in**：新增`capabilities.chat_schedules=false`，工具不可发现、服务不加载/调度/写入旧事项，直接调用拒绝。以后明确启用需重启；关闭不删除数据、不撤回已入队任务。与现有Proactive独立，不迁移它的计划或授权；主配置升8.16.27。
-- 新轻量私聊默认空名单、工具末尾加载默认false，实验性聊天迁移不执行；模型、人设、供应商、Focus范围及插件权限/开关保最新配置。相通组仅管理表达/黑话/记忆共享，旧配置由官方迁入数据库，不等于Focus组；升级前用最新副本核共享范围。
-- SnowLuma1.3.1依赖的“先迁移完整插件配置、再裁剪废弃字段”上游修复保留，适配器在Host就绪后另按标准入口热更。正式升级保匹配主库、记忆元库、Host状态、配置、依赖和Dashboard，不能只退Git/主库覆盖新数据。
-
-</details>
+当批取舍见 [1.4.5 合并决定存档](docs/NEKO_HISTORY.md#decisions-145)，验证与上线证据见 [11 月 15 日发布记录](docs/NEKO_HISTORY.md#release-145)。
 
 ### N18 共享Focus子代理观察修复（11月13日已部署）
 
@@ -84,7 +65,7 @@ N17为已撤回的Telegram宿主候选，不复用其编号；新观察行为登
 ### N08任务内可配置回落（11月11日已上线）
 
 沿既有`model_task_config.<task>`新增`gemini_fallback_mode`和`gemini_fallback_model`，
-模型任务配置沿现有模板生成/迁移，无新UpgradeHook；当前版本见顶部状态表，1.4.5已处理fork与上游1.17.26撞号。
+模型任务配置沿现有模板生成/迁移，无新UpgradeHook；当前版本见顶部状态表。
 旧配置缺省`legacy_grok`和空目标，保持原精确API标识及任务顺序。
 `custom`只接受当前任务`model_list`内、以`ModelInfo.name`引用的有效`llm`模型；空、任务外、
 不存在或非生成模型明确拒绝。`disabled`停止定向备用。非custom历史残留读入可兼容、运行忽略，
@@ -108,19 +89,15 @@ N08只扩展目标筛选，不改PROHIBITED_CONTENT、显式单模型、流式�
 用户明确选择采用1.4官方统一Focus入站：不再等待各成员独立防抖，可能更早启动请求，
 不保留旧ready调度桥。新消息仍不取消在途Focus请求；失败必须等失败后的新消息/主动任务，
 不因请求期间旧积压立即重试。最多8批按原消息条数恢复，全批成功且读集有效才提交；失败保输入和水位，
-工具unknown不重放，无Token预算，不调整中转站、模型、人设、权限或用户自行设置的等待时间。
+工具unknown不重放。只读恢复按原条数规划，不增加Token预算；正常回合的上游Token上限仍可显式开启。
+沿现有中转站、模型、人设、权限与显式等待设置运行。
 
-官方1.4空`focus_groups`意味着无显式共享组，旧版却表示global。
-`scripts/neko_prepare_143.py --input <private-copy> --output <new-copy>`只处理有明确版本的旧副本：
-版本<=8.15.68、focus_mode=true、focus_groups显式[]且私聊参与选择明确，才生成单一显式通配组；
-原focus_on_private、whitelist、权限及其它字段不动。关闭、已有显式组、新实例配置不变；模糊旧条件拒绝。
-输出必须新文件，输入不写，重复执行幂等。Host默认配置及运行时不加兼容标记/兜底。
+官方1.4空`focus_groups`意味着无显式共享组，旧版却表示global。Host默认配置与运行时不加兼容兜底；
+仅旧配置副本可用的通配组转换见[1.4.3 Focus 迁移记录](docs/NEKO_HISTORY.md#focus-migration-143)。
 
-**已确认移除旧摘要字符上限**：原官方`chat.context_compaction_summary_max_chars`
-默认6000（1000–8000），同时约束提示和渲染后长度；1.4删除该字段/提示参数/长度拒绝，
-维护线保留严格状态结构、非空与禁工具响应，不采用1.4.4新增的宽松结构和纠正重试。可能接纳更长摘要并增大后续输入，不承诺成本不变。
-这不是N新增Token机制，8批/原消息条数/原子性仍保留；若实例显式依赖自定义字符限制，
-不得默默丢弃，应在切换前报告并取得选择。1.4.3集成时用户已同意移除默认6000字符上限；私有副本核验不写入公开仓。
+**摘要长度与结构**：1.4移除了摘要的旧字符字段、提示参数和长度拒绝。维护线仍要求严格状态结构、非空与禁止工具响应，
+不采用1.4.4新增的宽松结构和纠正重试。更长的摘要可能增大后续输入；8批、原消息条数和原子提交边界保持。
+若更早的实例显式依赖自定义字符限制，切换前须报告并取得选择。旧字段与当时决定见[1.4.3 Focus 迁移记录](docs/NEKO_HISTORY.md#focus-migration-143)。
 
 用户已同意旧`advanced_sub_agent`替换；当前子代理入口为`src/maisaka/builtin_tool/subagent.py`，
 配置为`planner_subagent`，不把旧名称当作现存源码符号。旧`agent_acp_computer`及EmojiCandidateMessage已随官方移除，回归不复活废弃API；
@@ -143,8 +120,8 @@ N08只扩展目标筛选，不改PROHIBITED_CONTENT、显式单模型、流式�
   Host写接口（`/api/host/*`且非`/proxy/`）还要求`X-MaiBot-Host: 1`；没有独立CSRF token。
   禁止靠放宽认证/端口解决客户端不兼容。认证更新/重置/创建Bot不是就绪探针。
 - 模型定义迁到host/model_catalog.toml，任务仍在实例config/model_config.toml；旧完整配置快照
-   不能直接当新结构写回。46→48的统计回填是旧升级过程；当前主库/记忆元库版本见状态表。回退须连同Host状态、旧环境/锁/dist恢复，
-  新unknown和外部动作现场不得被旧快照抹掉。
+  不能直接当新结构写回。当前主库与记忆元库版本见状态表。回退须连同Host状态、旧环境/锁/dist恢复，
+  保留切换后新增的unknown及外部动作现场。
 
 ## 当前源码与阅读入口
 
@@ -193,7 +170,7 @@ N08只扩展目标筛选，不改PROHIBITED_CONTENT、显式单模型、流式�
 | N18 focus-subagents | 共享Focus子代理观察归属：`src/maisaka/builtin_tool/subagent.py`、`src/maisaka/monitor/{events,event_store}.py`、`src/webui/routers/websocket/unified.py`；UI：`dashboard/src/lib/maisaka-monitor-client.ts`及`dashboard/src/routes/monitor/{use-maisaka-monitor,subagent-panel-state,subagent-panel,maisaka-monitor}` | `pytests/neko/test_focus_subagents.py`、`dashboard/src/routes/monitor/use-maisaka-monitor.test.ts`；成员/调用精确关联、停止/改组/重启、实时和历史回放 | 上游覆盖不可变派发归属与成员身份、历史精确关联及跨成员任务碰撞，且保执行与权限边界 |
 | N19 host-origin | Host来源检查：`src/host/{proxy,webui,sessions}.py` | `pytests/neko/test_host_origin.py`；Host写入口及Worker代理保同源与缺Origin兼容 | 上游提供等价来源限制且保cookie/Host写标记合同 |
 | N20 schedule-opt-in | 官方日程显式启用：`src/config/official_configs.py`、`src/maisaka/builtin_tool/__init__.py`、`src/services/schedules/{service,repository}.py` | `pytests/neko/test_schedule_opt_in.py`；默认不发现/加载/写入/投递，保留旧事项 | 上游提供等价默认关闭能力开关，并明确选择迁移日程职责 |
-| N21 tool-discovery | 授权工具非尾载发现：`src/maisaka/{reasoning_engine,runtime,focus/tools,builtin_tool/tool_search}.py`、`src/config/official_configs.py` | `pytests/maisaka/test_tool_discovery.py` 普通/Focus两模式、下一轮切换、成员路由 | 上游提供等价的授权内发现声明并保显式选择 |
+| N21 tool-discovery | 授权内渐进发现：默认 `tool_search` 命中后在后续请求加入顶层工具声明；保留实验性末尾加载及显式全量声明，均受会话授权约束。入口：`src/maisaka/{reasoning_engine,runtime,focus/tools,builtin_tool/tool_search}.py`、`src/config/official_configs.py` | `pytests/maisaka/test_tool_discovery.py` 普通/Focus、模式切换、全量声明及成员路由 | 上游提供等价的授权内发现声明并保显式选择 |
 | N22 model-routing | 原任务槽及职责：`src/config/{model_configs,default_model_config}.py`、`src/services/service_task_resolver.py`、`src/emoji_system/emoji_manager.py`、`src/maisaka/{tool_result_condenser,memory/heuristic_injector}.py`、`src/webui/services/ai_search_agent.py`和Dashboard模型任务 | 模型模板迁移、`pytests/plugin_runtime/test_llm_capability_model_args.py`、工具压缩/前端任务回归 | 上游恢复同等路由或用户另行选择新模型职责及迁移 |
 | N23 reply-history | 普通 Replyer 渲染前的逐行身份及有限展示动作：`src/chat/replyer/{maisaka_generator_base,reply_prompt,reply_history}.py`、`src/maisaka/chat_loop_service.py`、`src/plugin_runtime/host/hook_dispatcher.py` | `pytests/neko/test_reply_history.py`；消费者单独验证真实回执、派生索引和名单 | 上游提供等价的本次渲染身份与局部展示接口且消费者迁移完成 |
 
@@ -264,7 +241,7 @@ N16仅观察现有请求生命周期，ContextVar绑定本次普通/共享Planne
 
 #### 有限只读恢复（2026-11-06）
 
-- 2026-11-10同版修复：只读恢复模板在构造历史Item与运行Hook前复用N04的宿主临时控制过滤。正常Planner仍保主动任务，账本不删；避免合法请求级控制去重被误判为历史丢失。真实IM（包括引用控制语法）、来源、工具配对和保留条目的完整身份/内容检查不放宽。合成回归覆盖检查点恢复、跨来源改写拒绝及输入水位保持；不依赖私有插件源码或生产聊天。
+- 只读恢复模板在构造历史Item与运行Hook前复用N04的宿主临时控制过滤，避免合法请求级控制去重被误判为历史丢失。正常Planner仍保主动任务与账本；真实IM（包括引用控制语法）、来源、工具配对和保留条目的完整身份/内容检查不放宽。首次修复与验证见[1.4.3 历史记录](docs/NEKO_HISTORY.md#release-143)。
 
 - 首次请求、失败撤销执行快照及检查点恢复后，复用真实请求准备链取得只读压缩模板；模板不成为可执行快照、不落盘，失败后按当前成员与配置重建。
 - 参考准备后接入的就绪消息也检查压力。沿既有`max_context_size`规划完整条目，单次至多8批，顺序合并前序摘要；每批不超过既有消息条数，近期原文保留。没有新增Token计量、容量配置或模型预算；超长单条、不可拆批次或必要模板仍可能失败。
@@ -274,10 +251,9 @@ N16仅观察现有请求生命周期，ContextVar绑定本次普通/共享Planne
 
 ### 私聊自身回传与相邻归属修复（2026-11-04）
 
-该节记录11月4日首次配套修复，后续已由当前维护线继承；旧版本号/来源数量不作为当前配置。
-当批适配器基于官方v1.1.13/9b409b192：保留发送者，透传自身私聊回传的真实target_id，
-缺接收者拒绝而不创建“与机器人自己私聊”；显式接收message_sent，保ignore_self_message和黑名单。
-该补修必须与宿主同行为版本一起发布，单换适配器不能修旧宿主按发送者计算会话的逻辑。
+首次配套修复见[1.3.19 同版维护记录](docs/NEKO_HISTORY.md#release-1319-increments)。适配器保留发送者，
+透传自身私聊回传的真实target_id，缺接收者拒绝而不创建“与机器人自己私聊”；显式接收message_sent，
+保ignore_self_message和黑名单。首次配套修复需要兼容宿主；单换适配器不能修旧宿主按发送者计算会话的逻辑。
 
 宿主统一私聊对端解析用于预处理Hook前的session、注册/创建、入站名单策略和文件来源；
 自身回传不覆盖对端昵称/群名片，辅助route_metadata不能改写已验收目标。
@@ -286,8 +262,7 @@ N16仅观察现有请求生命周期，ContextVar绑定本次普通/共享Planne
 处理发送先到、回传先到及媒体await期间发送完成；重启恢复也只投影一份，不删除数据库记录。
 忽略自身消息关闭时，同账号其它客户端手动发信仍保留并标为自身；开启时继续按用户选择过滤。
 不按正文去重、不清库或迁旧错归属记录；配置、人设、权限、忽略开关和协议端保持。
-此前“仅保存源码”已由后续授权配套发布接续，当批登记28项；当前适配器版本与Host来源集合只查顶部状态，
-不据这段历史重新安装旧适配器或重放配套事务。
+本批适配器兼容要求看顶部状态，实际运行修订由实例登记确认。
 
 #### 相邻维护行为说明
 
@@ -321,32 +296,27 @@ N16仅观察现有请求生命周期，ContextVar绑定本次普通/共享Planne
     hello旧端无能力时走legacy，wire及还原后的普通Envelope仍限32MiB；坏帧拒绝不重放，
     无跨轮缓存/磁盘引用服务，不宣称减少Gemini输入或费用。全图转换的CPU/内存代价已实测披露，
     后续用户明确接受资源权衡并要求启用；sidecar不比ordinary小时仍走legacy，不借运输压缩扩大恢复上限。
-11. **表情GIF差异计算修复**：`ImageUtils.gif_2_static_image`在差值与平方前转为float32，
-    修复uint8溢出导致默认MSE阈值下仅保留首帧；同时严格遵守`max_frames=1`并拒绝非正上限。
+11. **表情GIF帧上限**：上游已采用float32差值与平方以避免uint8溢出；维护线保`max_frames=1`与拒绝非正上限。
     保留与上一选中帧比较、差异严格大于阈值、默认1000/最多15帧、200高横拼JPEG及现有调用链；
-     不换GIF插件、不改模型/其他视觉路径，不重建生产描述缓存。11月2日后续明确授权后已同版上线，见发布记录。
-12. **纯语音回复不附加引用**（2026-11-04维护实例已上线59ae04f9b）：回复扩展结果经宿主最终逐段发送时，
+    不换GIF插件、不改模型/其他视觉路径，不重建生产描述缓存。首次修复见[同版维护记录](docs/NEKO_HISTORY.md#release-1319-increments)。
+12. **纯语音回复不附加引用**：回复扩展结果经宿主最终逐段发送时，
     纯`VoiceComponent`分段关闭引用，包括没有文字时被当作首段的`voice_only`；`quote_previous=False`
     本身只约束后续引用，不能阻止原首段抽样/补充器引用。保留文字与混合消息的原引用规则、回退及回执。
     公共固定TTS消费者回归覆盖两条引用路径下的纯语音、文字加语音、原文字回退，真实执行发送前引用插入
-    与序列化并核对VoiceVisibility识别；网络/实际投递替身，不调用TTS或QQ。当批十九源＋锁二十项已由当前登记继承。
-13. **WebUI群聊自身回传显示合并**（2026-11-04用户随后授权，维护实例已上线）：
+    与序列化并核对VoiceVisibility识别；网络/实际投递替身，不调用TTS或QQ。首次上线见[同版维护记录](docs/NEKO_HISTORY.md#release-1319-increments)。
+13. **WebUI群聊自身回传显示合并**：
     `dashboard/src/routes/monitor/maisaka-monitor.tsx`在气泡投影时，以完整QQ平台/正式会话/群/发送者/消息ID，
     将已加载的`message.ingested`自身回传与`message.sent`配对，只显示原发送事件的正文/引用/媒体。
     两遍扫描不依赖到达顺序，实时、重连与历史翻页共用；缺身份、不同ID/账号/群/会话、无对应出站的自身消息保留。
     不按正文去重，不改事件账本、分页游标、消息数据库、入站或模型上下文；未加载的另一半不提前猜测隐藏。
-    群聊页实际使用观察时间线，不是本地聊天室`ChatHistoryManager`。维护实例已使用同提交Dashboard1.9.13
-    本地构建（Bun1.2.1冻结锁、tsc/Vite通过），开启原生MAIBOT_WEBUI_USE_LOCAL_DASHBOARD入口，
-    221静态文件校验及首页/主JS/CSS/监控chunk在线hash通过；原安装包/依赖锁保持。未运行额外前端测试；用户随后反馈“看起来都没问题了”，按用户实际反馈收尾。
-    后续宿主升级必须同步核对并准备匹配的本地Dashboard构建，不能只升级PyPI包却仍服务旧dist；上游采纳后可撤维护入口。
-14. **Gemini非流式候选边界**（2026-11-04维护实例已上线e1a5e776e）：默认非流式解析按SDK的`response.text`
+    群聊页使用观察时间线。宿主升级须准备匹配的Dashboard制品，首次前端验证见[同版维护记录](docs/NEKO_HISTORY.md#release-1319-increments)。
+14. **Gemini非流式候选边界**：默认非流式解析按SDK的`response.text`
     语义只取第一个候选，正文/思考/工具选择一致；多候选不是连续分片，不再拼成重复正文或执行备选工具。
     保留同一候选内全部文本分片、原始响应/计费统计、空回复处理及原内容拦截止损；不做文本对半删重。
     仅非流式`maisaka.replyer`出现多候选或整段精确两遍时，日志记录request_id、候选/片段数量、前16片长度、
     解析与首候选相等关系；不记正文/签名/参数/文本hash、不增加请求。诊断失败保留原结果。
-    两个同文候选的双份结果已用真实SDK离线复现并修正；现场成功快照没有原始候选结构，
-    尚不能确认这就是用户所报重复的根因。现已上线且用户反馈正常，本轮交付结束；若以后复现才查对应自然诊断，不主动开启忽略/重放收费请求补证明。
-15. **明确内容拦截止损及任务内定向备用**（原止损9441aa20a，2026-11-05/11扩展）：仅Gemini结构化
+    首次合成复现与现场证据的边界见[同版维护记录](docs/NEKO_HISTORY.md#release-1319-increments)。
+15. **明确内容拦截止损及任务内定向备用**：仅Gemini结构化
     `prompt_feedback.block_reason == "PROHIBITED_CONTENT"`触发独立ContentBlockedError；原模型不重试或惩罚可用性。
     未锁定单一模型且尚未交出流式块时，legacy_grok按任务列表顺序尝试未失败的候选，实际API
     `model_identifier`必须精确为`grok-4.5`、`grok-4.6`或`grok-4.7`，不按显示名或子串猜测。
@@ -379,42 +349,19 @@ N16仅观察现有请求生命周期，ContextVar绑定本次普通/共享Planne
    也不能保证修复QQ取址。本轮不开官方Files、不迁移协议端；已有文档能力和授权保持。
 
 <a id="模型请求超时在哪里设置"></a>
-## 历史模型请求超时入口（1.9.13）
+## 模型请求超时
 
-以下入口按历史 **Dashboard 1.9.13** 源码核对，不能直接当作当前Host下的访问路径或配置文件位置；
-当前提供商/模型定义在`host/model_catalog.toml`，实例任务配置仍在`config/model_config.toml`。
-当前Host路由合同见顶部；本次没有重新逐项验收新版模型管理UI。历史界面显示的是中文字段名，不是配置键`timeout`：
+以下入口按顶部锁定版本的 Dashboard 源码核对。
 
-<details>
-<summary>展开旧界面路径与当时字段说明（不是新版UI验收）</summary>
+- **单次 API 请求**：在 Host 选定 Bot 后进入 **模型管理 → 模型库**（`/config/model?tab=configuration`），在 **模型厂商** 中选实际使用的厂商（桌面侧栏、移动端下拉）。点击厂商卡片的铅笔按钮 **编辑厂商 → 高级配置 → 超时（秒）**。配置键是公共 `host/model_catalog.toml` 中 `[[api_providers]]` 的 `timeout`，按模型的 `api_provider` 匹配厂商 `name`。影响同一厂商的模型；Gemini 客户端将秒换算为毫秒。界面提示的默认 30 秒与后端默认 120 秒不同，实际以已保存配置为准。
+- **任务对单个候选的整段尝试**：进入 **模型管理 → 分工**（`/config/model`），在对应任务中点 **编辑 → 参数 → 超时（秒）**。实例 `config/model_config.toml` 中对应 `model_task_config.<task>.hard_timeout`，例如 `planner` 或 `replyer`；含该候选的重试和间隔，到期仍可按原调度切下一个候选。它可以先于单次 API 超时触发，与 [N03 整段表达选择 20 秒预算](#升级补丁台账稳定id) 也各自独立。
 
-1. 打开模型管理页的 **模型设置** 标签；也可在现有WebUI地址前缀后访问
-   `/config/model?tab=configuration`。
-2. 在 **模型厂商** 中选中目标模型实际引用的提供商。桌面端为左侧列表，手机端为下拉框；
-   选择“全部”不会显示某个厂商的编辑入口。提供商名称由实例自行命名，不存在固定叫“自己”的系统菜单。
-3. 点击选中厂商信息栏右侧的 **铅笔图标（编辑厂商）**，不是编辑下方单个模型。
-4. 在弹窗里向下找到并展开 **高级配置**（每次打开默认折叠），其中的 **超时(秒)**
-   就是提供商单次API请求超时。它与“最大重试”“重试间隔(秒)”位于同一区域。
+入口见 `dashboard/src/routes/config/model.tsx`、`dashboard/src/routes/config/modelProvider/ProviderForm.tsx`、
+`dashboard/src/routes/config/model/components/TaskAssignmentBoard.tsx`；执行语义见 `src/config/model_configs.py` 和 `src/llm_models/utils_model.py`。
 
-对应配置为`config/model_config.toml`里目标`[[api_providers]]`条目的`timeout`，
-通过模型条目的`api_provider`匹配提供商`name`，不要新增同名提供商或在模型额外参数里另填`timeout`。
-该设置影响使用同一提供商的模型，不只某个Gemini模型；`client_type=gemini`时宿主将秒换算为毫秒交给Gemini SDK。
-这里只说明字段位置，不代改实例数值。界面帮助里的“默认30秒”与当前后端默认120秒不一致，
-实际以已保存配置为准，不把占位提示当当前值。
+### 历史模型请求超时入口（1.9.13）
 
-**另一个超时不是同一层**：`model_task_config.planner.hard_timeout`或
-`model_task_config.replyer.hard_timeout`位于 **功能分配** → 打开功能任务栏的 **高级** 开关
-→ 选对应任务 → **时间上限 (秒)**，
-限制该任务对**当前一个候选模型的整段尝试（含重试/间隔）**；超时后可按原调度切下一个模型，
-不是所有候选模型加总的统一总预算。因此即使提高提供商`timeout`，较短的任务硬超时仍可能先触发。
-也不要与本fork的表达选择整体20秒期限混为一谈。
-
-入口依据：`dashboard/src/routes/config/model.tsx`、
-`dashboard/src/routes/config/modelProvider/{ProviderSidebar,ProviderForm}.tsx`；
-执行语义依据：`src/config/model_configs.py`、`src/llm_models/utils_model.py`及
-`src/llm_models/model_client/gemini_client.py`。后续界面改版时应重新核对，不沿用旧“API提供商→timeout”简称。
-
-</details>
+旧界面与单体配置位置见 [Dashboard 1.9.13 超时入口存档](docs/NEKO_HISTORY.md#timeout-dashboard-1913)。
 
 ## 本地验证与 CI
 
