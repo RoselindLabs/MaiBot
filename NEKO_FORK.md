@@ -17,7 +17,7 @@
 | 边界 | 当前依据 |
 | --- | --- |
 | 上游基线 | [正式 v1.4.9](https://github.com/Mai-with-u/MaiBot/releases/tag/v1.4.9)／`8bcdd666dc6e490b41cadf0dd31532882bdea623` |
-| 已部署业务修订 | 当前记录为 v1.4.8／`d9423e2e9fee550f9f4dcc78de1e6765618445ae`；[上一版上线记录](docs/NEKO_HISTORY.md#release-148) |
+| 已部署业务修订 | `c2acfe167cbfc9395e5f16873efbdbdb9c575271`，匹配同一 Dashboard 源码树；[本次上线记录](docs/NEKO_HISTORY.md#release-149) |
 | 源码依赖 | SDK 保持 2.23.0，Dashboard 1.10.9；锁只更新宿主与 Dashboard |
 | 源码配置及库版本 | 主配置 8.16.43（与官方 8.16.42 区分）、模型任务 1.17.31、公共目录 3.0.0；官方主库 55→56→57→63，记忆元库 31 |
 | 适配器 | 无 SnowLuma 或独立 Telegram 配套升版要求，N17 仍撤回 |
