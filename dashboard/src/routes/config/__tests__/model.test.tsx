@@ -1027,15 +1027,17 @@ describe('ModelConfigPage 特征化', () => {
     expect(screen.queryByRole('heading', { name: 'openai' })).not.toBeInTheDocument()
   })
 
-  it('空厂商添加模型时禁用 LLM 和嵌入，语音模型仍可从模板添加', async () => {
+  it('空厂商时禁用 LLM 和嵌入添加入口，保留语音模板和必填项校验', async () => {
     const user = userEvent.setup()
-    const emptyConfig = {
-      models: [],
+    const incompleteConfig = {
+      models: [
+        { model_type: 'llm', name: 'broken-model', model_identifier: 'broken-id', api_provider: '' },
+      ],
       api_providers: [],
       model_task_config: { embedding: { model_list: [] } },
     }
-    vi.mocked(configApi.getModelConfigCached).mockResolvedValue(emptyConfig as never)
-    vi.mocked(configApi.getModelConfig).mockResolvedValue(emptyConfig as never)
+    vi.mocked(configApi.getModelConfigCached).mockResolvedValue(incompleteConfig as never)
+    vi.mocked(configApi.getModelConfig).mockResolvedValue(incompleteConfig as never)
 
     await renderModelPage()
     await openConfigurationTab(user)
@@ -1045,9 +1047,23 @@ describe('ModelConfigPage 特征化', () => {
     for (const name of ['嵌入模型', '多模态嵌入模型']) {
       expect(await screen.findByRole('menuitem', { name })).toHaveAttribute('aria-disabled', 'true')
     }
-    fireEvent.click(screen.getByRole('menuitem', { name: '语音识别模型' }))
-    const dialog = await screen.findByRole('dialog', { name: '添加语音识别' })
-    expect(within(dialog).getByRole('button', { name: '保存' })).toBeDisabled()
+    const asrEntry = screen.getByRole('menuitem', { name: '语音识别模型' })
+    expect(asrEntry).not.toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(asrEntry)
+    const asrDialog = within(await screen.findByRole('dialog', { name: '添加语音识别' }))
+    expect(asrDialog.getByRole('button', { name: '保存' })).toBeDisabled()
+    await user.click(asrDialog.getByRole('button', { name: '取消' }))
+
+    await user.click(within(getModelTable()).getByRole('button', { name: '编辑模型 broken-model' }))
+    const dialog = await screen.findByRole('dialog', { name: '编辑模型' })
+    expect(within(dialog).getByRole('heading', { name: '编辑模型' })).toBeInTheDocument()
+    await user.clear(within(dialog).getByRole('textbox', { name: /^名称/ }))
+    await user.clear(within(dialog).getByLabelText(/模型标识符/))
+    await user.click(within(dialog).getByRole('button', { name: '保存' }))
+
+    expect(within(dialog).getByText('请输入模型名称')).toBeInTheDocument()
+    expect(within(dialog).getByText('请选择 API 提供商')).toBeInTheDocument()
+    expect(within(dialog).getByText('请输入模型标识符')).toBeInTheDocument()
     expect(configApi.updateModelConfig).not.toHaveBeenCalled()
   })
 
@@ -1161,14 +1177,17 @@ describe('ModelConfigPage 特征化', () => {
     expect(screen.getByText(/引用了不存在的模型: ghost-model/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '一键清理' }))
-    await waitFor(() => expect(screen.queryByRole('button', { name: '一键清理' })).not.toBeInTheDocument())
-    await waitFor(() => expect(configApi.updateModelConfigSection).toHaveBeenCalledWith(
-      'model_task_config',
-      {
-        replyer: { model_list: [] },
-        embedding: { model_list: ['old-embed-model'] },
-      }
-    ), { timeout: 3000 })
+    await waitFor(
+      () => {
+        expect(configApi.updateModelConfigSection).toHaveBeenCalledWith('model_task_config', {
+          replyer: { model_list: [] },
+          embedding: { model_list: ['old-embed-model'] },
+        })
+        expect(screen.queryByRole('button', { name: '一键清理' })).not.toBeInTheDocument()
+        expect(screen.queryByText('模型配置需要修正')).not.toBeInTheDocument()
+      },
+      { timeout: 4000 }
+    )
     expect(toastMock).toHaveBeenCalledWith(
       expect.objectContaining({ title: '清理完成', description: '已删除所有无效的模型引用' })
     )

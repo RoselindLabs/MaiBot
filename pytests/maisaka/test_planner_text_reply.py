@@ -210,7 +210,7 @@ async def test_reply_exception_ends_without_retry_but_cancellation_propagates(en
 @pytest.mark.parametrize("has_valid_target", [True, False])
 async def test_reply_target_is_fixed_before_request_and_refreshed_next_round(engine, monkeypatch, has_valid_target):
     engine._build_action_tool_definitions = AsyncMock(return_value=([], ""))
-    engine._refresh_jargon_reference_message = Mock(return_value=None)
+    engine._refresh_jargon_reference_message = AsyncMock(return_value=None)
     engine._build_planner_injected_user_messages = AsyncMock(return_value=[])
     engine._emit_flow_step = AsyncMock()
     monkeypatch.setattr(engine_module, "resolve_enable_visual_planner", lambda: True)

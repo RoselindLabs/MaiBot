@@ -36,6 +36,7 @@ class LoopHarness:
             _STATE_WAIT="wait",
             _planner_interrupt=PlannerInterruptController(),
             _chat_history=[],
+            desktop_screen_observations=tuple,
             message_cache=[],
             _max_context_size=100,
             _message_turn_scheduler=Mock(start_planner_turn=Mock(return_value=0)),
@@ -72,7 +73,7 @@ class LoopHarness:
         self.engine._refresh_visual_placeholders_for_cycle = AsyncMock()
         self.engine._post_process_chat_history_after_cycle = AsyncMock()
         self.engine._build_action_tool_definitions = self.prepare
-        self.engine._refresh_jargon_reference_message = Mock(return_value=None)
+        self.engine._refresh_jargon_reference_message = AsyncMock(return_value=None)
         self.engine._build_planner_injected_user_messages = AsyncMock(return_value=[])
         self.engine._emit_flow_step = AsyncMock()
         self.engine._ingest_messages = self.ingest

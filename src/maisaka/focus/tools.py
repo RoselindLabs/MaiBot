@@ -110,10 +110,12 @@ class FocusToolRouter:
         self.routes: Dict[str, FocusToolRoute] = {}
         # NEKO: N21 tool-discovery — snapshot mode per refresh; member variants remain scoped.
         self._tail_loading = False
+        self._load_all = False
 
     async def refresh(self) -> List[ToolSpec]:
         """合并各会话的工具，保留权限差异与同名工具的来源身份。"""
-        self._tail_loading = global_config.experimental.tool_search_tail_loading
+        tail_loading = global_config.experimental.tool_search_tail_loading
+        load_all = global_config.capabilities.load_all_tools
         identities: Dict[Tuple[str, str, str, str], str] = {}
         routes: Dict[str, FocusToolRoute] = {}
         for session_id, runtime in list(self.group.members.items()):
@@ -137,7 +139,6 @@ class FocusToolRouter:
                     spec.name = name
                     routes[name] = FocusToolRoute(spec, {})
                 routes[name].variants[session_id] = original
-        self.routes = routes
         for route in routes.values():
             variants = [routed_schema(spec, session_id) for session_id, spec in route.variants.items()]
             native_schemas = [spec.parameters_schema for spec in route.variants.values()]
@@ -171,7 +172,7 @@ class FocusToolRouter:
                 schema["properties"]["session_id"] = {"type": "string", "enum": sorted(route.variants)}
                 route.spec.parameters_schema = schema
         for session_id, runtime in self.group.members.items():
-            runtime._tool_search_tail_loading = self._tail_loading
+            runtime._tool_search_tail_loading = tail_loading
             runtime.update_deferred_tool_specs(
                 [
                     route.spec
@@ -179,6 +180,9 @@ class FocusToolRouter:
                     if session_id in route.variants and not self.is_default_visible(route.spec)
                 ]
             )
+        self.routes = routes
+        self._tail_loading = tail_loading
+        self._load_all = load_all
         return [route.spec for route in routes.values()]
 
     @staticmethod
@@ -188,6 +192,8 @@ class FocusToolRouter:
         return spec.metadata.get("visibility") == "visible"
 
     def definitions(self) -> List[Dict[str, Any]]:
+        if self._load_all:
+            return [route.spec.to_llm_definition() for route in self.routes.values()]
         definitions = []
         # NEKO: N21 tool-discovery — only expose currently available routes discovered by their members.
         for name, route in self.routes.items():
@@ -200,6 +206,8 @@ class FocusToolRouter:
         return definitions
 
     def deferred_notice(self) -> str:
+        if self._load_all:
+            return ""
         session_ids = {sid for sid, runtime in self.group.members.items() if self.group.is_member_valid(runtime)}
         lines = [
             f"- {name}: {route.spec.description}"
