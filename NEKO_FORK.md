@@ -162,7 +162,7 @@ N08只扩展目标筛选，不改PROHIBITED_CONTENT、显式单模型、流式�
 | N09 rpc-media | 官方双端32MiB、维护协商媒体表/同图去重：`src/plugin_runtime/{protocol/hook_media,protocol/envelope,host/rpc_server,runner/rpc_client}.py` | `pytests/neko/test_rpc_frame_limit.py`、`test_hook_media_wire.py` | 上游兼容旧端、限制还原帧大小、失败不重放 |
 | N10 gif-frames | 浮点MSE已由上游吸收；保留单帧/非正上限：`src/common/utils/utils_image.py::ImageUtils.gif_2_static_image` | `pytests/neko/test_gif_static_image.py` | 上游覆盖uint8溢出、max_frames及阈值边界 |
 | N11 focus-recovery | 请求失败等新输入恢复、失效成员隔离、无执行快照时有限只读摘要：`src/maisaka/focus/group_runtime.py`、`src/maisaka/chat_loop_service.py`、`src/maisaka/context/compaction.py` | `pytests/maisaka/test_focus_group_runtime.py`、`pytests/neko/test_focus_recovery.py` | 上游保新输入唤醒、有限摘要原子提交、失败保留输入、无自动重试循环及unknown不重放 |
-| N12 subagent-evidence | 子代理按证据是否足够收尾，区分摘录、原文与图片：`prompts/{zh-CN,en-US,ja-JP}/main/agent/maisaka_subagent.prompt`，由`src/maisaka/builtin_tool/subagent.py`加载 | 三语提示人工核对、宿主契约及来源hash；不以提示断言证明模型遵循 | 上游提示等价覆盖来源URL、证据层级及按具体缺口检索收尾 |
+| N12 subagent-evidence | 子代理按证据是否足够收尾，区分摘录、原文与图片；派发 Neko Web 搜索时提供同会话获准的摘录查询。入口：`prompts/{zh-CN,en-US,ja-JP}/main/agent/maisaka_subagent.prompt`、`src/maisaka/builtin_tool/subagent.py` | 三语提示人工核对、`pytests/neko/test_focus_subagents.py` 的实际派发合同及来源 hash；提示不证明模型遵循 | 上游覆盖来源 URL、证据层级、按缺口收尾以及获准的摘录查询 |
 | N13 dashboard-echo | 群/私聊自身回传展示合并：`dashboard/src/routes/monitor/maisaka-monitor.tsx`的`getSelfEchoIdentity`及气泡投影 | 对应监控合成样本、前端类型/构建、实际静态hash；无独立N13自动测试文件 | 上游按正式消息身份合并，缺身份和无出站对应仍保留 |
 | N14 runtime-lock | `uv.lock`、固定SDK/TTS测试fixture、CI与包门禁：`scripts/neko_*.py`、`pytests/neko/`、`.github/workflows/neko-ci.yml` | 完整契约、隔离源包导入、来源集合核对 | 不因上游删除锁撤销；需明确新的可复现依赖与验证策略 |
 | N15 bounded-steering | 普通聊天有限消息打断：`src/maisaka/reasoning_engine.py`、配置说明`src/config/official_configs.py` | `pytests/neko/test_bounded_steering.py`实际循环、准备竞态、取消/失败清理、关闭开关 | 上游跨重请求限制消息打断且保留排队输入与外部取消；共享Focus合同不变 |
@@ -234,7 +234,7 @@ N16仅观察现有请求生命周期，ContextVar绑定本次普通/共享Planne
 
 主 Planner 已按工具说明直接处理一次能查清的简单问题。已派发的子代理把必答项放进首批查询，可靠摘录足够即附链接收尾；只有能指出影响结论的必答缺口才继续。先用关键词定位留存摘录，普通任务仍缺证据时至多一次单问题补搜；明确要求逐项调查或独立交叉核验时，仅跟进未完成项。需核原文、逐字引用或来源冲突再读最相关网页，读取失败交代已知与未知，不轮换链接。判断图片内容仍须预览，而非猜文件名；
 最终网络结论保关键URL，区分搜索摘录/已读正文/已预览图片，不把不同格式当不同构图。
-只调整子代理工作提示，模型、人设、权限、轮数和工具执行保持；提示不保证模型必然遵从。
+派发已授权的 `neko.web` 搜索时，宿主从同一真实会话的可用工具中补上该插件的只读 `neko_web_text`；不存在、停用或不可授权时跳过。普通与共享 Focus 都用各自目标的可用工具，执行仍沿原权限校验；不连带授权打开网页或发图。轮数及工具执行保持，提示不保证模型必然遵从。
 当前内容在三语`main/agent/maisaka_subagent.prompt`，由subagent.py加载；旧内联提示已移植，不以失效常量判断生效。
 
 ### N11 Focus 请求失败恢复（2026-11-05）

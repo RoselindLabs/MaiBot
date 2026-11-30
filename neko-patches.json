@@ -40,7 +40,7 @@
     "src/llm_models/utils_model.py": "7a83a835829fb051048f27ab2f24d570edea79599512a3d0dde29bedfbafa517",
     "src/maisaka/builtin_tool/__init__.py": "7245de1e015be9bb04a8944fe37f067fdc2429ff421cb4c877d9d46d0e217f95",
     "src/maisaka/builtin_tool/reply.py": "45ad6db98df6b6014af658801ae9d1a199703e6e4c3eea698e34aea8a31cf484",
-    "src/maisaka/builtin_tool/subagent.py": "a0aa70adeb204c457a8fde1635c4922a9b5a2dcd3834d2e8f1d772d8dabf5a86",
+    "src/maisaka/builtin_tool/subagent.py": "e6fc80c3971b3d138ff50a70d01ff748d4f7571716d7c8f157156144e2a3c835",
     "src/maisaka/builtin_tool/tool_search.py": "a30c83056f1783abcff9c4e17902181c06de6f1e77b75751dcfd4e30c922e823",
     "src/maisaka/chat_loop_service.py": "7571b453b32904709eeb548d7d78ca371707fd6b26d256a3dacf87d033acfece",
     "src/maisaka/context/compaction.py": "bfc72768e7d531d4f95498d8cb968136f6da064364a075721f926a53553896b9",

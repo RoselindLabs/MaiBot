@@ -96,6 +96,7 @@ def get_tool_spec() -> ToolSpec:
                     "description": (
                         "授权子代理使用的工具名列表，只填查询、检索、读取类工具；"
                         "可以包含 deferred tools 列表里的工具，不需要先 tool_search。"
+                        "派发 Neko Web 搜索时，当前聊天可用的摘录查询会一同提供。"
                     ),
                 },
             },
@@ -362,6 +363,17 @@ async def handle_tool(
             invocation.tool_name,
             f"没有可以授权给子代理的工具：{'、'.join(rejected_tool_names)} 不存在，或属于只能由你自己调用的工具。",
         )
+
+    # NEKO: N12 subagent-evidence — only pair the same plugin's cached-text reader with an already-granted search.
+    web_tools = {
+        spec.metadata.get("registry_original_name", spec.name): spec
+        for spec in available_specs.values()
+        if spec.provider_type == "plugin" and spec.provider_name == "neko.web"
+    }
+    if web_tools.get("neko_web_search") in granted_specs:
+        snapshot = web_tools.get("neko_web_text")
+        if snapshot is not None and _is_grantable(snapshot) and snapshot not in granted_specs:
+            granted_specs.append(snapshot)
 
     granted_tool_names = sorted(tool_spec.name for tool_spec in granted_specs)
     rejected_note = (

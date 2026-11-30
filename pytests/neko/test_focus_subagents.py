@@ -9,7 +9,7 @@ import pytest
 from sqlmodel import Session, create_engine
 
 from src.common.database.database_model import MaisakaMonitorEventRecord
-from src.core.tooling import ToolInvocation, ToolSpec
+from src.core.tooling import ToolAnnotation, ToolAvailabilityContext, ToolInvocation, ToolSpec
 from src.maisaka.builtin_tool import subagent
 from src.maisaka.builtin_tool.context import BuiltinToolRuntimeContext
 from src.maisaka.monitor import event_store, events
@@ -172,6 +172,61 @@ async def test_real_dispatch_keeps_member_execution_and_captured_scope(ledger, m
     if outcome == "ordinary":
         assert selected[0]["data"]["focus_scope_id"] == ""
         assert history("focus:group:dispatch") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case", ["ordinary", "focus_alias", "explicit", "unavailable", "destructive", "foreign", "other"]
+)
+async def test_search_dispatch_grants_only_the_available_snapshot_reader(monkeypatch, case):
+    search_name, text_name = "neko_web_search", "neko_web_text"
+    search = ToolSpec(name=search_name, provider_type="plugin", provider_name="neko.web")
+    snapshot = ToolSpec(name=text_name, provider_type="plugin", provider_name="neko.web")
+    other = ToolSpec(name="neko_web_read", provider_type="plugin", provider_name="neko.web")
+    if case == "focus_alias":
+        search.metadata["registry_original_name"] = search_name
+        search.name = "plugin_neko_web_search"
+        snapshot.metadata["registry_original_name"] = text_name
+        snapshot.name = "plugin_neko_web_text"
+    if case == "foreign":
+        snapshot.provider_name = "another.plugin"
+    if case == "destructive":
+        snapshot.annotation = ToolAnnotation(destructive=True)
+    available = [search, other] if case == "unavailable" else [search, snapshot, other]
+    requested = [other.name] if case == "other" else [search.name]
+    if case == "explicit":
+        requested.append(text_name)
+    expected = list(requested)
+    if case in {"ordinary", "focus_alias"}:
+        expected.append(snapshot.name)
+
+    availability = ToolAvailabilityContext(session_id="member", stream_id="member", platform="qq")
+    broadcast = AsyncMock()
+    monkeypatch.setattr(events, "_broadcast", broadcast)
+    runtime = SimpleNamespace(
+        session_id="member",
+        log_prefix="synthetic",
+        _tool_registry=SimpleNamespace(list_tools=AsyncMock(return_value=available)),
+        _subagent_tasks=SubAgentTaskManager(),
+        run_sub_agent=AsyncMock(return_value=SimpleNamespace(content="synthetic conclusion", tool_calls=[])),
+        deliver_subagent_result=lambda task: None,
+    )
+    engine = SimpleNamespace(
+        _build_tool_availability_context=lambda: availability, _build_tool_execution_context=lambda task: None
+    )
+    invocation = ToolInvocation(
+        tool_name="subagent",
+        arguments={"task": "synthetic", "tools": requested},
+        metadata={"focus_scope_id": "group:dispatch"} if case == "focus_alias" else {},
+    )
+    result = await subagent.handle_tool(BuiltinToolRuntimeContext(engine, runtime), invocation)
+    assert result.success
+    await runtime._subagent_tasks.get("subagent-1").asyncio_task
+    runtime._tool_registry.list_tools.assert_awaited_once_with(availability)
+    assert result.structured_content["granted_tools"] == sorted(expected)
+    definitions = runtime.run_sub_agent.await_args.kwargs["tool_definitions"]
+    assert [definition["name"] for definition in definitions] == expected
+    assert broadcast.await_args_list[0].args[1]["granted_tools"] == sorted(expected)
 
 
 @pytest.mark.asyncio
