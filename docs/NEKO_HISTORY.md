@@ -9,6 +9,7 @@
 
 - 原生 Gemini 客户端原先只传总用量，忽略 `usageMetadata.cachedContentTokenCount`。现按上游明确计数入账，流式保留每项最后上报值；明确零算未命中，缺失或无效计数排除在缓存率外，即使同一模型此前上报过。历史用量不回填。
 - 复用 [Gemini 合成回归](../pytests/neko/test_gemini_failure_diagnostics.py)，覆盖流式和非流式的用量解析、统计记录与缺字段边界。不改价格配置、CPA 或生成请求。
+- 源码 `a1ead4cdf` 的[同提交 CI](https://github.com/RoselindLabs/MaiBot/actions/runs/46350288841)通过 Linux、Windows 合同、源码包及汇总门禁；实际部署状态以[当前维护状态](../NEKO_FORK.md#当前维护状态)为准。
 
 <a id="release-149"></a>
 <a id="2026-11-29149-集成"></a>
