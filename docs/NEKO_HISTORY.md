@@ -7,9 +7,8 @@
 <a id="gemini-cache-usage"></a>
 ## 2026-11-30：N24 原生 Gemini 缓存用量
 
-- 原生 Gemini 客户端原先只传总用量，忽略 `usageMetadata.cachedContentTokenCount`。现按上游明确计数入账，流式保留每项最后上报值；明确零算未命中，缺失或无效计数排除在缓存率外，即使同一模型此前上报过。历史用量不回填。
-- 复用 [Gemini 合成回归](../pytests/neko/test_gemini_failure_diagnostics.py)，覆盖流式和非流式的用量解析、统计记录与缺字段边界。不改价格配置、CPA 或生成请求。
-- 源码 `a1ead4cdf` 的[同提交 CI](https://github.com/RoselindLabs/MaiBot/actions/runs/46350288841)通过 Linux、Windows 合同、源码包及汇总门禁；实际部署状态以[当前维护状态](../NEKO_FORK.md#当前维护状态)为准。
+- 原版原生 Gemini 客户端只传总用量，漏记 `usageMetadata.cachedContentTokenCount`。本次恢复缓存用量解析和入账，现行统计规则见 [N24](../NEKO_FORK.md#gemini-cache-accounting)。
+- **验证**：用真实 SDK 的合成回包覆盖流式和非流式两条入账路径、明确零和缺字段。[`a1ead4cdf` 同提交 CI](https://github.com/RoselindLabs/MaiBot/actions/runs/46350288841)的 Linux、Windows 合同、源码包及汇总门禁均通过。
 - 已授权从 `c2acfe167` 通过 Git 增量切换至 `a1ead4cdf`。Dashboard 1.10.9 的源码树未变，复用 329 个静态资源及原运行环境。停服至 Worker 就绪 52.23 秒，完整事务 67.27 秒；Unix IPC、经 Host 认证的插件清单和首页摘要通过。主库 63、记忆元库 31，无迁移；切换前后插件启停及版本相同。仅重启宿主，未发模型或 QQ 测试请求。
 
 <a id="release-149"></a>

@@ -9,7 +9,7 @@ fork当前版本、源码合同见[维护入口](../NEKO_FORK.md#当前维护状
 - 保有限打断、Focus 失败恢复、精确回复回执及观察页中的真实成员归属；桌宠私密画面和文字不进入后续摘要。
 - 修复原生 Gemini 缓存用量统计：上游明确返回零时记为未命中，缺字段时不计入缓存命中率。
 
-[集成与上线记录](../docs/NEKO_HISTORY.md#release-149)
+[首次集成与上线](../docs/NEKO_HISTORY.md#release-149) · [Gemini 缓存统计同版修复](../docs/NEKO_HISTORY.md#gemini-cache-usage)
 
 <a id="neko-fork集成-148仅源码"></a>
 ## Neko fork：集成 1.4.8（已上线）
