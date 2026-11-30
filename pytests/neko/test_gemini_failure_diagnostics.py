@@ -1,6 +1,6 @@
 """Real SDK metadata, synthetic responses only; never call a model or replay a request."""
 
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -351,6 +351,53 @@ def blocked_request_harness(snapshot_store, monkeypatch):
         items=items,
         request_type=llm.RequestType.RESPONSE,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stream", [False, True])
+async def test_gemini_cache_usage_keeps_missing_separate_from_zero(blocked_request_harness, monkeypatch, stream):
+    from src.llm_models import utils
+
+    h = blocked_request_harness
+    database = Mock()
+    monkeypatch.setattr(utils, "get_db_session", lambda: nullcontext(database))
+    monkeypatch.setattr(utils, "_CACHE_REPORTING_MODELS", set())
+
+    async def chunks(first):
+        yield first
+        yield types.GenerateContentResponse(
+            usage_metadata=types.GenerateContentResponseUsageMetadata(candidates_token_count=5, total_token_count=8200)
+        )
+
+    cases = [(4096, (True, 4096, 4096)), (0, (True, 0, 8192)), (None, (False, 0, 0)), (8193, (False, 0, 0))]
+    for cached_tokens, expected in cases:
+        usage = {"prompt_token_count": 8192, "candidates_token_count": 2, "thoughts_token_count": 3}
+        if cached_tokens is not None:
+            usage["cached_content_token_count"] = cached_tokens
+        if not stream:
+            usage.update(candidates_token_count=5, total_token_count=8200)
+        response = success_response().model_copy(
+            update={"usage_metadata": types.GenerateContentResponseUsageMetadata(**usage)}
+        )
+        if stream:
+            h.transport.generate_content_stream.return_value = chunks(response)
+        else:
+            h.transport.generate_content.return_value = response
+
+        result = await h.orchestrator.generate_response_with_context_async(
+            lambda client: h.items, model_name="primary", force_stream_mode=stream
+        )
+        assert result.response == "synthetic answer"
+        assert (result.prompt_tokens, result.completion_tokens, result.total_tokens) == (8192, 8, 8200)
+        assert (
+            result.prompt_cache_reported,
+            result.prompt_cache_hit_tokens,
+            result.prompt_cache_miss_tokens,
+        ) == expected
+        row = database.add.call_args.args[0]
+        assert (row.prompt_cache_enabled, row.prompt_cache_hit_tokens, row.prompt_cache_miss_tokens) == expected
+
+    assert database.add.call_count == len(cases)
 
 
 @pytest.mark.asyncio

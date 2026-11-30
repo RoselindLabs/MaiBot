@@ -61,6 +61,10 @@ class UsageRecord:
     部分供应商（如 StepFun）只在命中时返回缓存字段，未命中时为 False；
     统计页据此自动探测模型是否支持 Prompt 缓存，不依赖任何价格配置。"""
 
+    # NEKO: N24 gemini-cache-usage — 原生 Gemini 的代理可能省略计数，允许客户端禁用未命中推断。
+    prompt_cache_infer_miss: bool = True
+    """同一模型曾上报缓存用量时，是否将后续缺字段视为未命中。"""
+
 
 @dataclass(frozen=True, slots=True)
 class GenerationTrace:
@@ -225,7 +229,7 @@ class APIResponse:
 
 UsageTuple = Tuple[int, ...]
 """统一的使用量元组，顺序为 `(prompt_tokens, completion_tokens, total_tokens, prompt_cache_hit_tokens, prompt_cache_miss_tokens, prompt_cache_reported)`。
- Gemini 等不区分缓存的客户端可缩短元组，末位是否存在由消费方按长度判断。"""
+ 不区分缓存的客户端可缩短元组，末位是否存在由消费方按长度判断。"""
 
 StreamResponseHandler = Callable[
     [Any, asyncio.Event | None],

@@ -235,9 +235,14 @@ class LLMUsageRecorder:
         input_cost = self._calculate_input_cost(model_info, model_usage, prices)
         output_cost = (model_usage.completion_tokens / 1000000) * prices.price_out
         total_cost = round(input_cost + output_cost, 6)
-        cache_model_key = (model_info.api_provider, model_info.model_identifier)
-        if model_usage.prompt_cache_reported:
-            _CACHE_REPORTING_MODELS.add(cache_model_key)
+        cache_enabled = model_usage.prompt_cache_reported
+        # NEKO: N24 gemini-cache-usage — 仅沿允许推断的协议记忆既往上报；缺字段可以保持未知。
+        if model_usage.prompt_cache_infer_miss:
+            cache_model_key = (model_info.api_provider, model_info.model_identifier)
+            if cache_enabled:
+                _CACHE_REPORTING_MODELS.add(cache_model_key)
+            # 部分供应商零命中时省略字段，首次上报后按未命中计入后续统计。
+            cache_enabled = cache_enabled or cache_model_key in _CACHE_REPORTING_MODELS
         try:
             with get_db_session() as session:
                 record = ModelUsage(
@@ -252,12 +257,7 @@ class LLMUsageRecorder:
                     prompt_tokens=model_usage.prompt_tokens or 0,
                     completion_tokens=model_usage.completion_tokens or 0,
                     total_tokens=model_usage.total_tokens or 0,
-                    # 是否展示缓存统计由服务商行为自动探测，与价格配置无关：
-                    # 本次响应上报了缓存字段，或该模型此前上报过（零命中时部分供应商不返回字段，
-                    # 记住之后这些调用按全部未命中计入统计）。
-                    prompt_cache_enabled=(
-                        model_usage.prompt_cache_reported or cache_model_key in _CACHE_REPORTING_MODELS
-                    ),
+                    prompt_cache_enabled=cache_enabled,
                     prompt_cache_hit_tokens=model_usage.prompt_cache_hit_tokens or 0,
                     prompt_cache_miss_tokens=model_usage.prompt_cache_miss_tokens or 0,
                     cost=total_cost or 0.0,

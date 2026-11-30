@@ -32,6 +32,7 @@ from google.genai.types import (
     FunctionResponse,
     GenerateContentConfig,
     GenerateContentResponse,
+    GenerateContentResponseUsageMetadata,
     GoogleSearch,
     HarmBlockThreshold,
     HarmCategory,
@@ -45,7 +46,7 @@ from google.genai.types import (
 
 from src.common.logger import get_logger
 from src.common.http_client import get_shared_ssl_context
-from src.config.model_configs import APIProvider
+from src.config.model_configs import APIProvider, ModelInfo
 from src.llm_models.exceptions import (
     ContentBlockedError,
     EmptyResponseException,
@@ -85,6 +86,7 @@ from .base_client import (
     AudioTranscriptionRequest,
     EmbeddingRequest,
     ResponseRequest,
+    UsageRecord,
     UsageTuple,
     client_registry,
 )
@@ -446,25 +448,19 @@ def _build_tools(tool_options: List[ToolOption]) -> List[Tool]:
     return [Tool(function_declarations=function_declarations)] if function_declarations else []
 
 
-def _extract_usage_record(response: GenerateContentResponse) -> Optional[UsageTuple]:
-    """从 Gemini 响应中提取使用量信息。
-
-    Args:
-        response: Gemini 响应对象。
-
-    Returns:
-        Optional[UsageTuple]: 统一的使用量三元组；缺失时返回 `None`。
-    """
-    usage_metadata = getattr(response, "usage_metadata", None)
+# NEKO: N24 gemini-cache-usage — 原生缓存计数只采用上游明报的有效值，区分零与缺失。
+def _extract_usage_record(usage_metadata: Optional[GenerateContentResponseUsageMetadata]) -> Optional[UsageTuple]:
+    """从 Gemini 用量元数据提取输入、输出及缓存计数。"""
     if usage_metadata is None:
         return None
-    prompt_tokens = getattr(usage_metadata, "prompt_token_count", 0) or 0
-    completion_tokens = (getattr(usage_metadata, "candidates_token_count", 0) or 0) + (
-        getattr(usage_metadata, "thoughts_token_count", 0) or 0
-    )
-    total_tokens = getattr(usage_metadata, "total_token_count", 0) or 0
-    # Gemini 不参与 Prompt 缓存用量探测，末位恒为未上报
-    return prompt_tokens, completion_tokens, total_tokens, False
+    prompt_tokens = usage_metadata.prompt_token_count or 0
+    completion_tokens = (usage_metadata.candidates_token_count or 0) + (usage_metadata.thoughts_token_count or 0)
+    total_tokens = usage_metadata.total_token_count or 0
+    cached_tokens = usage_metadata.cached_content_token_count
+    if cached_tokens is None or not 0 <= cached_tokens <= prompt_tokens:
+        return prompt_tokens, completion_tokens, total_tokens, 0, 0, False
+    # prompt_token_count 已包含缓存命中的部分。
+    return prompt_tokens, completion_tokens, total_tokens, cached_tokens, prompt_tokens - cached_tokens, True
 
 
 def _extract_finish_reason(response: GenerateContentResponse | None) -> str | None:
@@ -668,7 +664,7 @@ async def _default_stream_response_handler(
     content_buffer = io.StringIO()
     reasoning_buffer = io.StringIO()
     tool_calls_buffer: List[ToolCall] = []
-    usage_record: Optional[UsageTuple] = None
+    usage_metadata: Optional[GenerateContentResponseUsageMetadata] = None
     last_response: GenerateContentResponse | None = None
 
     try:
@@ -677,7 +673,15 @@ async def _default_stream_response_handler(
             if interrupt_flag and interrupt_flag.is_set():
                 raise ReqAbortException("请求被外部信号中断")
             _process_stream_chunk(chunk, content_buffer, reasoning_buffer, tool_calls_buffer)
-            usage_record = _extract_usage_record(chunk) or usage_record
+            # NEKO: N24 gemini-cache-usage — 按字段保留最后一个已上报的累计计数，末帧缺项不覆盖。
+            chunk_usage = chunk.usage_metadata
+            if chunk_usage is not None:
+                if usage_metadata is None:
+                    usage_metadata = chunk_usage
+                else:
+                    usage_metadata = usage_metadata.model_copy(
+                        update={field: value for field, value in chunk_usage if value is not None},
+                    )
         return (
             _build_stream_api_response(
                 content_buffer,
@@ -686,7 +690,7 @@ async def _default_stream_response_handler(
                 last_response,
                 logical_turn_id,
             ),
-            usage_record,
+            _extract_usage_record(usage_metadata),
         )
     except Exception:
         if not content_buffer.closed:
@@ -765,7 +769,7 @@ def _default_normal_response_parser(
     reasoning_content = "".join(reasoning_parts).strip()
     tool_calls = _collect_function_calls(selected)
 
-    usage_record = _extract_usage_record(response)
+    usage_record = _extract_usage_record(response.usage_metadata)
     _warn_if_max_tokens_truncated(selected, content, tool_calls or None)
     if not content and not tool_calls and not reasoning_content:
         raise EmptyResponseException(response, "响应中既无文本内容也无工具调用")
@@ -875,6 +879,13 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
             api_key=api_provider.api_key,
             http_options=_build_http_options(api_provider),
         )
+
+    # NEKO: N24 gemini-cache-usage — 即使同一模型曾命中，当前原生回包缺字段也按未知入账。
+    @staticmethod
+    def _build_usage_record(model_info: ModelInfo, usage_record: UsageTuple) -> UsageRecord:
+        usage = AdapterClient._build_usage_record(model_info, usage_record)
+        usage.prompt_cache_infer_miss = False
+        return usage
 
     @staticmethod
     def clamp_thinking_budget(extra_params: Dict[str, Any] | None, model_id: str) -> int:
