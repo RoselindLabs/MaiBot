@@ -18,7 +18,7 @@
 | --- | --- |
 | 上游基线 | [正式 v1.4.9](https://github.com/Mai-with-u/MaiBot/releases/tag/v1.4.9)／`8bcdd666dc6e490b41cadf0dd31532882bdea623` |
 | fork 集成提交 | `858a76060` |
-| 已部署业务修订 | `c2acfe167cbfc9395e5f16873efbdbdb9c575271`；[同 SHA 门禁、Dashboard 制品与上线记录](docs/NEKO_HISTORY.md#release-149) |
+| 已部署业务修订 | `a1ead4cdf55002cba8609df1fb44ee3271bca6de`；[N24 同版增量上线](docs/NEKO_HISTORY.md#gemini-cache-usage)，复用 [1.4.9 首次上线](docs/NEKO_HISTORY.md#release-149)的依赖与 Dashboard |
 | 锁定依赖 | SDK 2.23.0、Dashboard 1.10.9 |
 | 配置结构 | 主配置 8.16.43（官方 8.16.42）、模型任务 1.17.31（官方 1.17.30）、公共模型目录 3.0.0 |
 | 已部署库版本 | 主库 63（由 55 迁移）、记忆元库 31 |
