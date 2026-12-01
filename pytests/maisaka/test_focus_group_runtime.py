@@ -27,6 +27,11 @@ from src.llm_models.payload_content.context_item import (
     ReasoningRepresentation,
     RoleType,
 )
+from src.maisaka.builtin_tool.context import BuiltinToolRuntimeContext
+from src.maisaka.builtin_tool.tool_search import (
+    get_tool_spec as get_tool_search_spec,
+    handle_tool as execute_tool_search,
+)
 from src.maisaka.chat_loop_service import ChatResponse
 from src.maisaka.context.messages import (
     InternalContextMessage,
@@ -267,6 +272,94 @@ async def test_tools_route_by_session_without_mutating_other_chat(setup_group):
     assert trace[0][2] == {"text": "B"}
     assert [message.processed_plain_text for message in trace[0][3]] == ["只属于 B"]
     assert [message.processed_plain_text for message in trace[1][3]] == ["只属于 A"]
+
+
+@pytest.mark.asyncio
+async def test_focus_deferred_call_explains_discovery_before_session_validation(setup_group, monkeypatch):
+    group, members, trace = setup_group
+    monkeypatch.setattr(global_config.capabilities, "load_all_tools", False)
+    monkeypatch.setattr(global_config.experimental, "tool_search_tail_loading", False)
+    monkeypatch.setattr(global_config.debug, "save_maisaka_reasoning", False)
+    group._build_references = AsyncMock(return_value=[])
+
+    member = members["B"]
+    search_tool = get_tool_search_spec()
+    search_tool.metadata.update(builtin_stage="action", visibility="visible")
+    web_tool = ToolSpec(
+        name="neko_web_search",
+        provider_name=member.provider.provider_name,
+        provider_type=member.provider.provider_type,
+        parameters_schema={
+            "type": "object",
+            "properties": {"queries": {"type": "array", "items": {"type": "string"}}},
+            "required": ["queries"],
+        },
+    )
+    member.provider.specs.extend([search_tool, web_tool])
+    invoke = member.provider.invoke
+
+    async def run_tool(invocation, context=None):
+        if invocation.tool_name == "tool_search":
+            tool_context = BuiltinToolRuntimeContext(member._reasoning_engine, member)
+            return await execute_tool_search(tool_context, invocation, context)
+        return await invoke(invocation, context)
+
+    member.provider.invoke = run_tool
+    query = {"queries": ["合成问题"]}
+    valid = {"session_id": "B", **query}
+    model = AsyncMock(side_effect=[
+        LLMResponseResult.from_portable_output(tool_calls=[
+            ToolCall("cold", web_tool.name, valid),
+            ToolCall("discover", "tool_search", {"session_id": "B", "query": web_tool.name}),
+            ToolCall("same-batch", web_tool.name, valid),
+        ]),
+        LLMResponseResult.from_portable_output(tool_calls=[
+            ToolCall("missing-session", web_tool.name, query),
+            ToolCall("unauthorized", web_tool.name, {"session_id": "A", **query}),
+            ToolCall("declared", web_tool.name, valid),
+            ToolCall("finish", "wait", {"session_id": "B"}),
+        ]),
+    ])
+    hooks = SimpleNamespace(invoke_hook=AsyncMock(side_effect=lambda name, **kwargs: SimpleNamespace(kwargs=kwargs)))
+    client = SimpleNamespace(generate_response_with_context=model)
+    model_without_web = AsyncMock(return_value=LLMResponseResult.from_portable_output(tool_calls=[
+        ToolCall("withheld", web_tool.name, valid),
+        ToolCall("finish-withheld", "wait", {"session_id": "B"}),
+    ]))
+    monkeypatch.setattr(group._service, "_get_runtime_manager", lambda: hooks)
+    monkeypatch.setattr(group._service, "_get_llm_chat_client", lambda kind: client)
+    group._queue_entry("B", _chat_history("查询合成问题", "B"))
+
+    await group._run_turn()
+
+    assert model.await_count == 2
+    results = {message.tool_call_id: message for message in group.history if isinstance(message, ToolResultMessage)}
+    for call_id in ("cold", "same-batch"):
+        assert not results[call_id].success
+        assert "尚未加载" in results[call_id].content and "tool_search" in results[call_id].content
+    assert results["discover"].success
+    assert "必须填写非空 session_id" in results["missing-session"].content
+    assert not results["unauthorized"].success
+    assert results["declared"].success
+    assert [(sid, args) for sid, name, args, _ in trace if name == web_tool.name] == [("B", query)]
+
+    async def withhold_web(name, **kwargs):
+        if name == "maisaka.planner.before_request":
+            kwargs["tool_definitions"] = [
+                definition for definition in kwargs["tool_definitions"]
+                if definition["function"]["name"] != web_tool.name
+            ]
+        return SimpleNamespace(kwargs=kwargs)
+
+    # A discovered route may still be removed by a request hook; only the sent list counts.
+    hooks.invoke_hook.side_effect = withhold_web
+    client.generate_response_with_context = model_without_web
+    group._queue_entry("B", _chat_history("再查询合成问题", "B"))
+    await group._run_turn()
+    withheld = next(message for message in group.history if isinstance(message, ToolResultMessage)
+                    and message.tool_call_id == "withheld")
+    assert not withheld.success and "尚未加载" in withheld.content
+    assert [(sid, args) for sid, name, args, _ in trace if name == web_tool.name] == [("B", query)]
 
 
 @pytest.mark.asyncio

@@ -660,6 +660,8 @@ class FocusGroupRuntime:
         paused = False
         self._active_batch = batch
         self._post_messages = []
+        # NEKO: N21 tool-discovery — this request's declarations stay fixed even after tool_search in the batch.
+        declared_tools = self._service._active_tool_names
         call_turns = {
             item.tool_call.call_id: item.meta.logical_turn_id
             for item in response.output_items
@@ -675,6 +677,16 @@ class FocusGroupRuntime:
                     tool_name=call.func_name,
                     success=False,
                     error_message="本批次已暂停或会话归属已失效，此工具未执行。",
+                )
+            elif call.func_name not in declared_tools and self.tools.requires_top_level_discovery(call.func_name):
+                result = ToolExecutionResult(
+                    tool_name=call.func_name,
+                    success=False,
+                    error_message=(
+                        f"工具 {call.func_name} 本轮尚未加载，未执行。"
+                        "请先调用 tool_search，query 填工具名，session_id 填目标聊天的真实 ID；"
+                        "命中后等下一轮出现正式工具声明再调用。"
+                    ),
                 )
             else:
                 self._set_stage("工具执行", f"{call.func_name} → {call.args.get('session_id', '')}")

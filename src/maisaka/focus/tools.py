@@ -191,6 +191,14 @@ class FocusToolRouter:
             return is_builtin_tool_in_action_stage(spec) and get_builtin_tool_visibility(spec) == "visible"
         return spec.metadata.get("visibility") == "visible"
 
+    def requires_top_level_discovery(self, tool_name: str) -> bool:
+        """NEKO: N21 tool-discovery — distinguish deferred routes from missing tools and tail loading."""
+        route = self.routes.get(tool_name)
+        return (
+            not self._load_all and not self._tail_loading
+            and route is not None and not self.is_default_visible(route.spec)
+        )
+
     def definitions(self) -> List[Dict[str, Any]]:
         if self._load_all:
             return [route.spec.to_llm_definition() for route in self.routes.values()]
