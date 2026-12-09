@@ -17,7 +17,7 @@
 | 边界 | 当前依据 |
 | --- | --- |
 | 上游基线 | [正式 v1.4.10](https://github.com/Mai-with-u/MaiBot/releases/tag/v1.4.10)／`7be744c3a5fed7339e7db9933aca38a8262c4721` |
-| 源码状态 | 本批为双亲源码集成；维护 HEAD 及集成提交由 Git 读取 |
+| 源码状态 | [1.4.10 合并与验证](docs/NEKO_HISTORY.md#integration-1410)；维护 HEAD 由 Git 读取 |
 | 上次已部署业务修订 | 1.4.9／`203bb3c2b458fd65e5e81853b90e56cae43ce4be`；[N21 Focus 工具发现提示上线](docs/NEKO_HISTORY.md#n21-focus-discovery-rejection)，继承 [N12 摘录授权](docs/NEKO_HISTORY.md#n12-web-excerpts-release)与 [N24 缓存统计](docs/NEKO_HISTORY.md#gemini-cache-usage) |
 | 源码锁定依赖 | SDK 2.23.0、Dashboard 1.10.10；上游 `maibot-release-cli` 0.1.0 为本地开发组依赖 |
 | 源码配置结构 | 主配置 8.16.45（官方 8.16.44；维护旧版 8.16.43）、模型任务 1.17.31（官方 1.17.30）、公共模型目录 3.0.0 |
