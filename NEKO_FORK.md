@@ -30,6 +30,7 @@
 - **N01/N02/N03/N04/N09/N10/N11/N15/N16/N18/N19/N20/N21/N23 port**：沿新版聊天缓存、回复附件、IPC、观察账本及日程路径；保正式身份、精确分段回执、表达整链 20 秒、严格摘要与桌宠私密素材隔离、失败等新输入与有限恢复。普通群私仍显式开启消息打断，两次后保护请求，重复同参工具熔断独立。Host 仍检查同源并保 8 小时绝对期限；已存日程只在显式开启时读写或投递。
 - **N07/N08/N22/N24 port**：保有界诊断、候选/拦截与任务内三态备用、原分工、Gemini 零与缺报区别；采用上游连接复用和非阻塞失败快照。跨聊天流记忆现有显式值保持，默认关闭。
 - **N13/N14 port**：沿上游 Dashboard 观察页和模型管理源码移植 N08/N13/N16/N18/N22；用同提交的 `dashboard/bun.lock`、Bun 1.2.1 冻结安装和 `bun run build` 生成匹配静态制品。锁中官方 PyPI Dashboard 包用于依赖，发布须使用包含维护补丁的配套制品。继承 workflow 与 Dependabot 配置归档；维护发布沿既有事务入口。
+- **N25 new**：Dashboard 固定 CodeMirror View 至 `6.43.15`。官方锁的 `6.44.2` 在真实键盘全选替换多行正文时多留一行，导致回车缩进错误；复用编辑器现有实现和其余依赖。
 
 ### 1.4.9 合并决定
 
@@ -177,6 +178,7 @@ N08只扩展目标筛选，不改PROHIBITED_CONTENT、显式单模型、流式�
 | N22 model-routing | 原任务槽及职责：`src/config/{model_configs,default_model_config}.py`、`src/services/service_task_resolver.py`、`src/emoji_system/emoji_manager.py`、`src/maisaka/{tool_result_condenser,memory/heuristic_injector}.py`、`src/webui/services/ai_search_agent.py`和Dashboard模型任务 | 模型模板迁移、`pytests/plugin_runtime/test_llm_capability_model_args.py`、工具压缩/前端任务回归 | 上游恢复同等路由或用户另行选择新模型职责及迁移 |
 | N23 reply-history | 普通 Replyer 渲染前的逐行身份及有限展示动作：`src/chat/replyer/{maisaka_generator_base,reply_prompt,reply_history}.py`、`src/maisaka/chat_loop_service.py`、`src/plugin_runtime/host/hook_dispatcher.py` | `pytests/neko/test_reply_history.py`；消费者单独验证真实回执、派生索引和名单 | 上游提供等价的本次渲染身份与局部展示接口且消费者迁移完成 |
 | N24 gemini-cache-usage | 原生 Gemini 用量读取 `cachedContentTokenCount`；流式逐字段保留最后上报值，缺失或无效不推定为零。入口：`src/llm_models/model_client/{gemini_client,base_client}.py`、`src/llm_models/utils.py` | `pytests/neko/test_gemini_failure_diagnostics.py::test_gemini_cache_usage_keeps_missing_separate_from_zero` | 上游流式与非流式均使用实际缓存计数，入账仍区分零与未上报 |
+| N25 editor-selection | `dashboard/package.json` 的 `@codemirror/view` override 及同锁，保持 `CodeEditorImpl` 全选替换和下一行缩进 | Chromium 真实键盘：替换原多行文本为四空格加 `test`，确认保留一行；回车加 `x`，确认下一行缩进仍为四空格 | 上游锁定的新版本通过同一键盘回归且仍只解析一份 View |
 
 **N23 `maisaka.replyer.prepare_history` v1**：实际模型选定、历史过滤、视觉配额与模板槽确定后，每次 `reply` profile 的正文构建在主事件循环分发一次（含超创意语言）。切换候选/重试重新建句柄；`mai_replier`、`document`、翻译、续写与 Planner 不分发。原 `before_model_request` 仍只收最终 Items 及原参数，无需旧订阅者升级或处理新字段。无插件效果时，普通模板仍是 system + 一条 user。
 
