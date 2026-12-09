@@ -74,7 +74,8 @@ async def test_live_subagent_broadcast_continues_after_an_id_only_present_in_his
 
     assert [call.args[0] for call in broadcast.await_args_list] == ["subagent.started", "subagent.finished"]
     assert [call.args[1]["event_id"] for call in broadcast.await_args_list] == [
-        unbroadcast["event_id"] - 1, unbroadcast["event_id"] + 1,
+        unbroadcast["event_id"] - 1,
+        unbroadcast["event_id"] + 1,
     ]
 
 

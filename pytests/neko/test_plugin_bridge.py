@@ -25,6 +25,7 @@ from src.maisaka.builtin_tool.context import BuiltinToolRuntimeContext, PostProc
 from src.maisaka.context.planner_messages import build_planner_prefix
 from src.maisaka.focus.tools import routed_schema
 from src.maisaka.reply_supplement import ReplySupplement, ReplySupplementPlan
+from src.plugin_runtime.host.hook_dispatcher import HookDispatchResult
 from src.plugin_runtime.host.message_utils import PluginMessageUtils
 from pytests.maisaka.test_planner_text_reply import _message, engine as engine
 
@@ -131,7 +132,6 @@ async def test_tts_segments_survive_host_quote_and_visibility_chain(engine, monk
     generation = ReplyGenerationResult(success=True, completion=LLMCompletionResult(response_text="synthetic reply"))
     generator = SimpleNamespace(generate_reply_with_context=AsyncMock(return_value=(True, generation)))
     monkeypatch.setattr(reply.replyer_manager, "get_replyer", lambda **kwargs: generator)
-    monkeypatch.setattr(reply, "_invoke_before_post_process_hook", AsyncMock(return_value=("synthetic reply", {})))
     monkeypatch.setattr(reply, "_resolve_reply_quote", AsyncMock(return_value=(True, 1.0)))
     monkeypatch.setattr(reply, "is_bot_self", lambda *args: False)
 
@@ -156,8 +156,8 @@ async def test_tts_segments_survive_host_quote_and_visibility_chain(engine, monk
     )
     monkeypatch.setattr(reply, "ReplyExtensionExecution", lambda **kwargs: extension)
     context = BuiltinToolRuntimeContext(engine, engine._runtime)
-    delivered = AsyncMock()
-    monkeypatch.setattr(context, "get_runtime_manager", lambda: SimpleNamespace(invoke_hook=delivered))
+    invoke_hook = AsyncMock(side_effect=lambda name, **kwargs: HookDispatchResult(hook_name=name, kwargs=kwargs))
+    monkeypatch.setattr(context, "get_runtime_manager", lambda: SimpleNamespace(invoke_hook=invoke_hook))
     monkeypatch.setattr(
         context,
         "post_process_reply_message_items_async",
@@ -199,6 +199,7 @@ async def test_tts_segments_survive_host_quote_and_visibility_chain(engine, monk
                 target_message=target,
                 attachments=asyncio.create_task(asyncio.sleep(0, result=[None])),
                 metadata={"synthetic": True},
+                attachment_failures=[],
             )
         )
     result = await reply.execute_reply(
@@ -217,6 +218,9 @@ async def test_tts_segments_survive_host_quote_and_visibility_chain(engine, monk
     assert sent_flags == ([True, False] if text_types else []) + [False] * len(voice_types)
     assert [item["set_quote"] for item in result.metadata["send_results"]] == sent_flags
     assert send.await_count == len(text_types) + len(voice_types)
-    delivered.assert_awaited_once()
+    assert [call.args for call in invoke_hook.await_args_list] == [
+        ("maisaka.reply.before_post_process",),
+        ("maisaka.reply.after_send",),
+    ]
     assert len(visibility.ids) == len(voice_types)
     assert not visibility.pending

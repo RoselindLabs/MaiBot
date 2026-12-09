@@ -31,6 +31,7 @@ from src.maisaka.mode_policy import is_idle_cycle_reason
 from src.maisaka.quote.counter import ReplyQuoteCounter
 from src.maisaka.reasoning_engine import CycleRuntimeState, MaisakaReasoningEngine
 from src.maisaka.reply_supplement import ReplySupplement, ReplySupplementPlan
+from src.plugin_runtime.host.hook_dispatcher import HookDispatchResult
 
 
 def _message(message_id: str) -> SessionMessage:
@@ -140,8 +141,8 @@ async def test_text_executes_once_preserves_guidance_and_ends(engine, monkeypatc
 
     execute.assert_awaited_once()
     arguments = execute.call_args.args[1]
-    assert arguments["chat_anlyze"] == response.content == "安慰对方，简短回应。"
-    assert set(arguments) == {"msg_id", "chat_anlyze"}
+    assert arguments["reply_intent"] == response.content == "安慰对方，简短回应。"
+    assert arguments == {"msg_id": target.message_id, "reply_intent": response.content}
     assert execute.call_args.kwargs["target_message"] is target
     await execute.call_args.kwargs["supplement_runner"]()
     supplement.assert_awaited_once_with(snapshot, response.content, "chat", True)
@@ -401,14 +402,13 @@ async def test_shared_reply_service_preserves_extensions_attachments_and_send_co
         ensure_active=Mock(),
     )
     monkeypatch.setattr(reply_module, "ReplyExtensionExecution", lambda **kwargs: extension)
-    monkeypatch.setattr(reply_module, "_invoke_before_post_process_hook", AsyncMock(return_value=("实际回复", {})))
     monkeypatch.setattr(reply_module, "_resolve_reply_quote", AsyncMock(return_value=(supplemented, None)))
     monkeypatch.setattr(reply_module, "is_bot_self", lambda *args: False)
     context = BuiltinToolRuntimeContext(engine, engine._runtime)
-    delivered = AsyncMock()
+    invoke_hook = AsyncMock(side_effect=lambda name, **kwargs: HookDispatchResult(hook_name=name, kwargs=kwargs))
     attachments = AsyncMock(return_value=[])
     monkeypatch.setattr(context, "resolve_reply_attachments", attachments)
-    monkeypatch.setattr(context, "get_runtime_manager", lambda: SimpleNamespace(invoke_hook=delivered))
+    monkeypatch.setattr(context, "get_runtime_manager", lambda: SimpleNamespace(invoke_hook=invoke_hook))
     process = AsyncMock(
         return_value=[
             PostProcessedReplyMessage(MessageSequence([TextComponent("第一段")])),
@@ -423,9 +423,10 @@ async def test_shared_reply_service_preserves_extensions_attachments_and_send_co
     send = AsyncMock(side_effect=outcomes)
     monkeypatch.setattr(reply_module.send_service, "_send_to_target_with_message", send)
     engine._runtime.record_planner_reply = Mock()
+    guidance_key = "reply_intent" if supplemented else "chat_anlyze"
     arguments = {
         "msg_id": target.message_id,
-        "chat_anlyze": "指导正文",
+        guidance_key: "指导正文",
         "attach_at": [target.message_id],
         "attach_pic": [{"msg_id": target.message_id, "index": 0}],
         "attach_emoji": 1,
@@ -445,6 +446,7 @@ async def test_shared_reply_service_preserves_extensions_attachments_and_send_co
                 ImageComponent(binary_hash="synthetic", content="image", binary_data=b"synthetic"), None,
             ])),
             metadata={"synthetic": True},
+            attachment_failures=[],
         ))
     result = await reply_module.execute_reply(
         context, arguments, call_id="execution", target_message=target, supplement_runner=supplement_runner,
@@ -454,7 +456,7 @@ async def test_shared_reply_service_preserves_extensions_attachments_and_send_co
     generator.generate_reply_with_context.assert_awaited_once()
     request = generator.generate_reply_with_context.call_args.kwargs
     assert request["reply_message"] is (None if supplemented else target)
-    for key in ("chat_anlyze", "attach_at", "attach_pic", "attach_emoji", "plugin_options"):
+    for key in (guidance_key, "attach_at", "attach_pic", "attach_emoji", "plugin_options"):
         assert request["reply_tool_args"][key] == arguments[key]
     extension.prepare.assert_awaited_once_with(arguments["plugin_options"])
     extension.transform.assert_awaited_once()
@@ -472,8 +474,11 @@ async def test_shared_reply_service_preserves_extensions_attachments_and_send_co
     expected_ids = (["sent-picture"] if supplemented else []) + (["sent-1"] if failure else ["sent-1", "sent-2"])
     assert result.metadata["sent_message_ids"] == expected_ids
     assert result.metadata["send_results"][0]["success"]
-    delivered.assert_awaited_once()
-    receipt = delivered.await_args.kwargs
+    assert [call.args for call in invoke_hook.await_args_list] == [
+        ("maisaka.reply.before_post_process",),
+        ("maisaka.reply.after_send",),
+    ]
+    receipt = invoke_hook.await_args.kwargs
     assert receipt["session_id"] == "chat" and receipt["reply_id"] == "reply-id" and receipt["call_id"] == "execution"
     confirmed = [item for item in receipt["send_results"] if item["success"]]
     assert [item["message_id"] for item in confirmed] == expected_ids

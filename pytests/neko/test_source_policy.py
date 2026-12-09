@@ -129,7 +129,11 @@ def test_targeted_runtime_upgrade_keeps_reviewed_locked_versions():
     locked_packages = {package["name"]: package for package in current["package"]}
     for name in official_packages.keys() - reviewed.keys() - added.keys():
         assert locked_packages[name] == official_packages[name]
-    assert locked_packages[release_cli] == {"name": release_cli, "version": "0.1.0", "source": {"editable": "tools/release"}}
+    assert locked_packages[release_cli] == {
+        "name": release_cli,
+        "version": "0.1.0",
+        "source": {"editable": "tools/release"},
+    }
     assert {"name": release_cli} in locked_packages["maibot"]["dev-dependencies"]["dev"]
     assert {"name": release_cli} not in locked_packages["maibot"]["dependencies"]
     assert locked_packages["maibot-dashboard"]["source"] == {"registry": "https://pypi.org/simple"}
@@ -153,9 +157,14 @@ def test_only_the_readonly_fork_workflow_is_active():
     assert "id-token:" not in text and "secrets." not in text and "write" not in text
     assert "github.repository == 'RoselindLabs/MaiBot'" in text
     upstream = json.loads((ROOT / "neko-patches.json").read_text(encoding="utf-8"))["upstream_commit"]
-    paths = subprocess.check_output(
-        ["git", "ls-tree", "-r", "--name-only", upstream, "--", ".github/workflows"], cwd=ROOT,
-    ).decode().splitlines()
+    paths = (
+        subprocess.check_output(
+            ["git", "ls-tree", "-r", "--name-only", upstream, "--", ".github/workflows"],
+            cwd=ROOT,
+        )
+        .decode()
+        .splitlines()
+    )
     archived = {path.name: path for path in (ROOT / ".github/upstream-workflows").iterdir()}
     assert paths and archived.keys() == {Path(path).name for path in paths}
     for path in paths:
