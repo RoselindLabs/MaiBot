@@ -20,7 +20,9 @@ from src.core.tooling import (
     ToolInvocation,
     ToolSpec,
 )
+from src.llm_models.payload_content.tool_option import ToolDefinitionInput
 from src.maisaka.builtin_tool import get_builtin_tool_visibility, is_builtin_tool_in_action_stage
+from src.maisaka.tool_discovery import use_tail_tool_loading
 
 if TYPE_CHECKING:
     from src.maisaka.runtime import MaisakaHeartFlowChatting
@@ -114,7 +116,7 @@ class FocusToolRouter:
 
     async def refresh(self) -> List[ToolSpec]:
         """合并各会话的工具，保留权限差异与同名工具的来源身份。"""
-        tail_loading = global_config.experimental.tool_search_tail_loading
+        tail_loading = use_tail_tool_loading()
         load_all = global_config.capabilities.load_all_tools
         identities: Dict[Tuple[str, str, str, str], str] = {}
         routes: Dict[str, FocusToolRoute] = {}
@@ -199,7 +201,7 @@ class FocusToolRouter:
             and route is not None and not self.is_default_visible(route.spec)
         )
 
-    def definitions(self) -> List[Dict[str, Any]]:
+    def definitions(self) -> List[ToolDefinitionInput]:
         if self._load_all:
             return [route.spec.to_llm_definition() for route in self.routes.values()]
         definitions = []

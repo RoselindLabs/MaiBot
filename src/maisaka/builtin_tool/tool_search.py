@@ -81,7 +81,9 @@ async def handle_tool(
                 "newly_discovered_tool_names": newly_discovered_tool_names,
             },
         )
-    structured_content = build_tool_search_result(raw_query.strip(), matched_tool_specs, newly_discovered_tool_names)
+    structured_content = build_tool_search_result(
+        raw_query.strip(), matched_tool_specs, newly_discovered_tool_names, tail_loading=True,
+    )
     return tool_ctx.build_success_result(
         invocation.tool_name,
         "",

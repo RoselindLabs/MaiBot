@@ -50,10 +50,10 @@ class RestoredContextMessage(LLMContextMessage):
     source_kind: str
     counted: bool
     message_role: str
+    timestamp: datetime = field(init=False)
 
-    @property
-    def timestamp(self) -> datetime:
-        return self.item.meta.timestamp
+    def __post_init__(self) -> None:
+        self.timestamp = self.item.meta.timestamp
 
     @property
     def processed_plain_text(self) -> str:
@@ -91,6 +91,7 @@ class FocusContextEntry:
 
 
 def _encode(value: Any) -> Any:
+    """NEKO: N11 focus-recovery — retained visual items must round-trip; a digest cannot recover transcoded bytes."""
     if isinstance(value, datetime):
         return {"$datetime": value.isoformat()}
     if isinstance(value, Enum):
@@ -116,6 +117,11 @@ def _decode(value: Any) -> Any:
         return [_decode(item) for item in value]
     if not isinstance(value, dict):
         return value
+    if value.get("kind") == "image_ref":
+        image_hash = str(value.get("hash") or "")
+        label = str(value.get("content") or "").strip()
+        text = f"[图片 {image_hash}]" if not label else f"[图片 {image_hash}] {label}"
+        return items.ContextTextPart(text)
     if "$datetime" in value:
         return datetime.fromisoformat(value["$datetime"])
     if "$bytes" in value:

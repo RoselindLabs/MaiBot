@@ -90,71 +90,74 @@ class ImageUtils:
             MemoryError: 如果处理过程中内存不足
             Exception: 其他异常
         """
-        # NEKO: N10 gif-frames — 浮点帧差避免溢出，保严格阈值与单帧上限。
+        # NEKO: N10 gif-frames — 保严格阈值与单帧上限。
         if max_frames <= 0:
             raise ValueError("max_frames必须大于0")
 
-        with PILImage.open(io.BytesIO(gif_bytes)) as gif_image:
-            if not gif_image.format or gif_image.format.lower() != "gif":
-                logger.error("输入的图片不是有效的GIF格式")
-                raise ValueError("输入的图片不是有效的GIF格式")
-            # --- 流式迭代并选择帧（避免一次性加载所有帧） ---
-            selected_frames: list[PILImage.Image] = []
-            last_selected_frame_np = None
-            frame_index = 0
+        selected_frames: list[PILImage.Image] = []
+        resized_frames: list[PILImage.Image] = []
+        combined_image: Optional[PILImage.Image] = None
+        try:
+            with PILImage.open(io.BytesIO(gif_bytes)) as gif_image:
+                if not gif_image.format or gif_image.format.lower() != "gif":
+                    logger.error("输入的图片不是有效的GIF格式")
+                    raise ValueError("输入的图片不是有效的GIF格式")
+                # NEKO: N10 gif-frames — 全尺寸浮点帧差保持原阈值语义，小区域变化不会因缩采样消失。
+                last_selected_frame_np = None
 
-            for frame in ImageSequence.Iterator(gif_image):
-                # 确保是RGB格式方便比较
-                frame_rgb = frame.convert("RGB")
-                # NEKO: N10 gif-frames — 减法和平方前转浮点，避免uint8回绕误判相似。
-                frame_np = np.array(frame_rgb, dtype=np.float32)
-
-                if frame_index == 0:
-                    selected_frames.append(frame_rgb.copy())
-                    last_selected_frame_np = frame_np
-                else:
-                    # 计算和上一张选中帧的差异（均方误差 MSE）
-                    mse = np.mean((frame_np - last_selected_frame_np) ** 2, dtype=np.float64)
-                    # logger.debug(f"帧 {frame_index} 与上一选中帧的 MSE: {mse}")
-                    if mse > similarity_threshold:
-                        selected_frames.append(frame_rgb.copy())
+                for frame in ImageSequence.Iterator(gif_image):
+                    frame_rgb = frame.convert("RGB")
+                    frame_np = np.array(frame_rgb, dtype=np.float32)
+                    selected = last_selected_frame_np is None or bool(
+                        np.mean((frame_np - last_selected_frame_np) ** 2, dtype=np.float64) > similarity_threshold
+                    )
+                    if selected:
+                        selected_frames.append(frame_rgb)
                         last_selected_frame_np = frame_np
-                if len(selected_frames) >= max_frames:
-                    # NEKO: N10 gif-frames — 首帧也检查上限，max_frames=1不可多抽帧。
-                    break
-                frame_index += 1
+                        # NEKO: N10 gif-frames — 首帧也检查上限，max_frames=1不可多抽帧。
+                        if len(selected_frames) >= max_frames:
+                            break
+                    else:
+                        frame_rgb.close()
 
-        if not selected_frames:
-            logger.error("未能抽取到任何有效帧")
-            raise ValueError("未能抽取到任何有效帧")
+            if not selected_frames:
+                logger.error("未能抽取到任何有效帧")
+                raise ValueError("未能抽取到任何有效帧")
 
-        # 获取选中的第一帧的尺寸（假设所有帧尺寸一致）
-        frame_width, frame_height = selected_frames[0].size
-        # 防止除以零
-        if frame_height == 0:
-            raise ValueError("帧高度为0，无法计算缩放尺寸")
+            # 获取选中的第一帧的尺寸（假设所有帧尺寸一致）
+            frame_width, frame_height = selected_frames[0].size
+            # 防止除以零
+            if frame_height == 0:
+                raise ValueError("帧高度为0，无法计算缩放尺寸")
 
-        # 计算目标尺寸，保持宽高比
-        target_height = 200  # 固定高度
-        target_width = int((target_height / frame_height) * frame_width)
-        # 宽度也不能是0
-        if target_width == 0:
-            logger.warning(f"计算出的目标宽度为0 (原始尺寸 {frame_width}x{frame_height})，调整为1")
-            target_width = 1
-        # 调整所有选中帧的大小
-        resized_frames = [
-            frame.resize((target_width, target_height), PILImage.Resampling.LANCZOS) for frame in selected_frames
-        ]
+            # 计算目标尺寸，保持宽高比
+            target_height = 200  # 固定高度
+            target_width = int((target_height / frame_height) * frame_width)
+            # 宽度也不能是0
+            if target_width == 0:
+                logger.warning(f"计算出的目标宽度为0 (原始尺寸 {frame_width}x{frame_height})，调整为1")
+                target_width = 1
+            for frame in selected_frames:
+                resized_frames.append(frame.resize((target_width, target_height), PILImage.Resampling.LANCZOS))
+                frame.close()
+            selected_frames.clear()
 
-        # 创建拼接图像
-        total_width = target_width * len(resized_frames)
-        combined_image = PILImage.new("RGB", (total_width, target_height))
-        # 水平拼接图像
-        for idx, frame in enumerate(resized_frames):
-            combined_image.paste(frame, (idx * target_width, 0))
-        buffer = io.BytesIO()
-        combined_image.save(buffer, format="JPEG", quality=85)  # 保存为JPEG
-        return buffer.getvalue()
+            total_width = target_width * len(resized_frames)
+            combined_image = PILImage.new("RGB", (total_width, target_height))
+            for idx, frame in enumerate(resized_frames):
+                combined_image.paste(frame, (idx * target_width, 0))
+                frame.close()
+            resized_frames.clear()
+            buffer = io.BytesIO()
+            combined_image.save(buffer, format="JPEG", quality=85)  # 保存为JPEG
+            return buffer.getvalue()
+        finally:
+            for frame in selected_frames:
+                frame.close()
+            for frame in resized_frames:
+                frame.close()
+            if combined_image is not None:
+                combined_image.close()
 
     @staticmethod
     def compress_image_to_size(image_bytes: bytes, target_size: int) -> bytes:

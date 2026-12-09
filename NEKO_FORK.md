@@ -12,25 +12,28 @@
 <a id="146-源码集成状态2026-11-18未部署"></a>
 <a id="148-源码集成状态未部署"></a>
 <a id="148-当前维护状态已上线"></a>
-## 1.4.9 当前维护状态
+## 1.4.10 当前维护状态（源码）
 
 | 边界 | 当前依据 |
 | --- | --- |
-| 上游基线 | [正式 v1.4.9](https://github.com/Mai-with-u/MaiBot/releases/tag/v1.4.9)／`8bcdd666dc6e490b41cadf0dd31532882bdea623` |
-| fork 集成提交 | `858a76060` |
-| 已部署业务修订 | `203bb3c2b458fd65e5e81853b90e56cae43ce4be`；[N21 Focus 工具发现提示上线](docs/NEKO_HISTORY.md#n21-focus-discovery-rejection)，继承 [N12 摘录授权](docs/NEKO_HISTORY.md#n12-web-excerpts-release)与 [N24 缓存统计](docs/NEKO_HISTORY.md#gemini-cache-usage) |
-| 锁定依赖 | SDK 2.23.0、Dashboard 1.10.9 |
-| 配置结构 | 主配置 8.16.43（官方 8.16.42）、模型任务 1.17.31（官方 1.17.30）、公共模型目录 3.0.0 |
-| 已部署库版本 | 主库 63（由 55 迁移）、记忆元库 31 |
-| 适配器 | 本批无 SnowLuma 或外置 Telegram 配套升版要求；N17 仍撤回 |
+| 上游基线 | [正式 v1.4.10](https://github.com/Mai-with-u/MaiBot/releases/tag/v1.4.10)／`7be744c3a5fed7339e7db9933aca38a8262c4721` |
+| 源码状态 | 本批为双亲源码集成；维护 HEAD 及集成提交由 Git 读取 |
+| 上次已部署业务修订 | 1.4.9／`203bb3c2b458fd65e5e81853b90e56cae43ce4be`；[N21 Focus 工具发现提示上线](docs/NEKO_HISTORY.md#n21-focus-discovery-rejection)，继承 [N12 摘录授权](docs/NEKO_HISTORY.md#n12-web-excerpts-release)与 [N24 缓存统计](docs/NEKO_HISTORY.md#gemini-cache-usage) |
+| 源码锁定依赖 | SDK 2.23.0、Dashboard 1.10.10；上游 `maibot-release-cli` 0.1.0 为本地开发组依赖 |
+| 源码配置结构 | 主配置 8.16.45（官方 8.16.44；维护旧版 8.16.43）、模型任务 1.17.31（官方 1.17.30）、公共模型目录 3.0.0 |
+| 库版本 | 主库 63、记忆元库 31，版本保持；主库首次启动仍补齐性能索引并换用新版会话时间索引 |
+| 适配器 | 无 SnowLuma 或外置 Telegram 配套升版要求；N17 仍撤回 |
+
+### 1.4.10 合并决定
+
+- **N05/N06/N12 keep**：可信工具身份仍需插件 opt-in；保原 uv 来源错误归属、三语检索证据及真实会话摘录授权。**N17 retired**：外置 Telegram 按原登记与启停运行。
+- **N01/N02/N03/N04/N09/N10/N11/N15/N16/N18/N19/N20/N21/N23 port**：沿新版聊天缓存、回复附件、IPC、观察账本及日程路径；保正式身份、精确分段回执、表达整链 20 秒、严格摘要与桌宠私密素材隔离、失败等新输入与有限恢复。普通群私仍显式开启消息打断，两次后保护请求，重复同参工具熔断独立。Host 仍检查同源并保 8 小时绝对期限；已存日程只在显式开启时读写或投递。
+- **N07/N08/N22/N24 port**：保有界诊断、候选/拦截与任务内三态备用、原分工、Gemini 零与缺报区别；采用上游连接复用和非阻塞失败快照。跨聊天流记忆现有显式值保持，默认关闭。
+- **N13/N14 port**：沿上游 Dashboard 观察页和模型管理源码移植 N08/N13/N16/N18/N22；用同提交的 `dashboard/bun.lock`、Bun 1.2.1 冻结安装和 `bun run build` 生成匹配静态制品。锁中官方 PyPI Dashboard 包用于依赖，发布须使用包含维护补丁的配套制品。继承 workflow 与 Dependabot 配置归档；维护发布沿既有事务入口。
 
 ### 1.4.9 合并决定
 
-- **N01/N02/N03/N05/N06/N09/N10/N12/N19/N20 keep**：保真实会话与发送回执、表达预算、可信工具身份、uv 来源诊断、RPC 与 GIF 边界、三语检索提示、Host 同源及绝对期限、官方日程 opt-in。新版资源接口按现有授权使用，默认不新增插件权限。
-- **N04/N11/N15/N16/N21 port**：保严格摘要、普通聊天最多两次消息打断、共享 Focus 失败后等新输入、至多 8 批只读恢复、10 秒补判及请求局部进度。桌宠私密输入不留给后续摘要。`capabilities.load_all_tools` 默认 `false`，普通聊天和共享 Focus 保留授权内的渐进发现；显式开启才在 `Action` 阶段直接声明全部可用工具，Focus 仍按目标成员授权路由。
-- **N07/N08/N14/N22 port**：桌宠隐私快照早退先于 Gemini 诊断；保三态备用和模型引用保护、现有 `emoji`/`utils` 任务及空 `tts` 分工。Anthropic 可选；仅定向更新宿主与 Dashboard 锁。
-- **N13/N18/N23 port**：接收新版观察与创意附件提示，保正式消息去重、真实成员任务关联及普通 Replyer 的逐行历史 Hook。**N17 retired**：保持外置 Telegram 接管。
-- 采用上游普通群聊的查看概率（调整后频率的平方）与长期记忆逻辑：普通群聊按近期话题召回，私聊沿用印象检索，N22 保留印象生成的 `utils` 分工。长期记忆和启发式召回两个开关均保留显式值，缺项采用上游的开启默认。迁移沿官方路径和既有发布门禁。
+当批取舍见 [1.4.9 合并决定存档](docs/NEKO_HISTORY.md#decisions-149)，上线证据见 [1.4.9 历史记录](docs/NEKO_HISTORY.md#release-149)。
 
 ### 1.4.8 合并决定
 
@@ -82,7 +85,7 @@ N08只扩展目标筛选，不改PROHIBITED_CONTENT、显式单模型、流式�
 
 ### 本次逐项集成决定
 
-此旧入口指1.4.3批次，见[当时keep/port记录](docs/NEKO_HISTORY.md#decisions-143)；当前取舍见[1.4.9](#149-合并决定)。
+此旧入口指1.4.3批次，见[当时keep/port记录](docs/NEKO_HISTORY.md#decisions-143)；当前取舍见[1.4.10](#1410-合并决定)。
 
 ### 已确认行为选择及迁移边界
 
@@ -110,7 +113,7 @@ N08只扩展目标筛选，不改PROHIBITED_CONTENT、显式单模型、流式�
 - 凭据从旧data/webui.json迁到host/webui.json，旧文件可能删除。只读access_token用于POST
   `/api/webui/auth/verify`的JSON `{token: ...}`，HTTP200仍需检查`valid===true`。
 - 持有响应CookieJar，不能硬编码cookie名称。名称为`maibot_host_session_<workspace字符串sha256前12>`，
-  HttpOnly、SameSite=Lax、path=/、8小时绝对期限，Secure沿配置；凭据和cookie不输出日志。
+  HttpOnly、SameSite=Lax、path=/、8小时绝对期限，Secure沿配置；最多保留256个会话，超限淘汰最早登录。凭据和cookie不输出日志。
 - GET `/api/webui/auth/check`或`/api/host/session`核会话；GET `/api/host/bots`返回bots及workspace。
 - 使用 HostedMessageServer 的部署由 Worker 挂载消息协议，不要求另有独立 TCP 8000 监听。就绪应核对当前服务进程内 Worker 的 `ready`、其实际 IPC 端点，以及经 Host 转发的业务接口。
   必须按登记directory精确识别实例并校验32位hex bot_id，不按昵称或默认第一条推断。
@@ -161,16 +164,16 @@ N08只扩展目标筛选，不改PROHIBITED_CONTENT、显式单模型、流式�
 | N08 gemini-fallback | 首候选解析、结构化拦截、任务内可配置备用：`src/llm_models/{exceptions,utils_model,model_client/gemini_client}.py`；`src/config/{config,model_configs,shared_models}.py`、`src/host/shared_models.py`、`src/webui/routers/config.py` | `pytests/neko/test_gemini_failure_diagnostics.py`，含真实保存/迁移、非法引用及跨Bot保护 | 上游同时满足候选解析、未输出/未锁模型、候选交集、三态配置与有限重试 |
 | N09 rpc-media | 官方双端32MiB、维护协商媒体表/同图去重：`src/plugin_runtime/{protocol/hook_media,protocol/envelope,host/rpc_server,runner/rpc_client}.py` | `pytests/neko/test_rpc_frame_limit.py`、`test_hook_media_wire.py` | 上游兼容旧端、限制还原帧大小、失败不重放 |
 | N10 gif-frames | 浮点MSE已由上游吸收；保留单帧/非正上限：`src/common/utils/utils_image.py::ImageUtils.gif_2_static_image` | `pytests/neko/test_gif_static_image.py` | 上游覆盖uint8溢出、max_frames及阈值边界 |
-| N11 focus-recovery | 请求失败等新输入恢复、失效成员隔离、无执行快照时有限只读摘要：`src/maisaka/focus/group_runtime.py`、`src/maisaka/chat_loop_service.py`、`src/maisaka/context/compaction.py` | `pytests/maisaka/test_focus_group_runtime.py`、`pytests/neko/test_focus_recovery.py` | 上游保新输入唤醒、有限摘要原子提交、失败保留输入、无自动重试循环及unknown不重放 |
+| N11 focus-recovery | 请求失败等新输入恢复、失效成员隔离、检查点保留已选视觉、无执行快照时有限只读摘要：`src/maisaka/focus/{group_runtime,context}.py`、`src/maisaka/chat_loop_service.py`、`src/maisaka/context/compaction.py` | `pytests/maisaka/test_focus_group_runtime.py`、`pytests/neko/test_focus_recovery.py` | 上游保新输入唤醒、有限摘要原子提交、失败保留输入、视觉可恢复、无自动重试循环及unknown不重放 |
 | N12 subagent-evidence | 子代理按证据是否足够收尾，区分摘录、原文与图片；派发 Neko Web 搜索时提供同会话获准的摘录查询。入口：`prompts/{zh-CN,en-US,ja-JP}/main/agent/maisaka_subagent.prompt`、`src/maisaka/builtin_tool/subagent.py` | 三语提示人工核对、`pytests/neko/test_focus_subagents.py` 的实际派发合同及来源 hash；提示不证明模型遵循 | 上游覆盖来源 URL、证据层级、按缺口收尾以及获准的摘录查询 |
 | N13 dashboard-echo | 群/私聊自身回传展示合并：`dashboard/src/routes/monitor/maisaka-monitor.tsx`的`getSelfEchoIdentity`及气泡投影 | 对应监控合成样本、前端类型/构建、实际静态hash；无独立N13自动测试文件 | 上游按正式消息身份合并，缺身份和无出站对应仍保留 |
 | N14 runtime-lock | `uv.lock`、固定SDK/TTS测试fixture、CI与包门禁：`scripts/neko_*.py`、`pytests/neko/`、`.github/workflows/neko-ci.yml` | 完整契约、隔离源包导入、来源集合核对 | 不因上游删除锁撤销；需明确新的可复现依赖与验证策略 |
-| N15 bounded-steering | 普通聊天有限消息打断：`src/maisaka/reasoning_engine.py`、配置说明`src/config/official_configs.py` | `pytests/neko/test_bounded_steering.py`实际循环、准备竞态、取消/失败清理、关闭开关 | 上游跨重请求限制消息打断且保留排队输入与外部取消；共享Focus合同不变 |
+| N15 bounded-steering | 普通群私显式开启有限消息打断：`src/maisaka/runtime.py::PlannerInterruptController`、`src/maisaka/reasoning_engine.py`、配置说明`src/config/official_configs.py` | `pytests/neko/test_bounded_steering.py`实际循环、准备竞态、取消/失败清理、关闭开关；`pytests/maisaka/test_planner_interrupt.py` | 上游覆盖群私两次上限，跨重请求且保留排队输入与外部取消；共享Focus合同不变 |
 | N16 planner-progress | 请求局部进度：`src/llm_models/{request_progress,utils_model}.py`、`src/maisaka/{reasoning_engine,focus/group_runtime}.py`；UI：`dashboard/src/routes/monitor/maisaka-monitor.tsx`的`StageStatusContent`/`ToolExecutionElapsed` | `pytests/neko/test_planner_progress.py`并发隔离、完成/取消清理、观察失败不影响请求 | 上游展示请求/重试/候选切换及实时耗时，保原超时/候选策略 |
 | N18 focus-subagents | 共享Focus子代理观察归属：`src/maisaka/builtin_tool/subagent.py`、`src/maisaka/monitor/{events,event_store}.py`、`src/webui/routers/websocket/unified.py`；UI：`dashboard/src/lib/maisaka-monitor-client.ts`及`dashboard/src/routes/monitor/{use-maisaka-monitor,subagent-panel-state,subagent-panel,maisaka-monitor}` | `pytests/neko/test_focus_subagents.py`、`dashboard/src/routes/monitor/use-maisaka-monitor.test.ts`；成员/调用精确关联、停止/改组/重启、实时和历史回放 | 上游覆盖不可变派发归属与成员身份、历史精确关联及跨成员任务碰撞，且保执行与权限边界 |
 | N19 host-origin | Host来源检查：`src/host/{proxy,webui,sessions}.py` | `pytests/neko/test_host_origin.py`；Host写入口及Worker代理保同源与缺Origin兼容 | 上游提供等价来源限制且保cookie/Host写标记合同 |
 | N20 schedule-opt-in | 官方日程显式启用：`src/config/official_configs.py`、`src/maisaka/builtin_tool/__init__.py`、`src/services/schedules/{service,repository}.py` | `pytests/neko/test_schedule_opt_in.py`；默认不发现/加载/写入/投递，保留旧事项 | 上游提供等价默认关闭能力开关，并明确选择迁移日程职责 |
-| N21 tool-discovery | 授权内渐进发现：默认 `tool_search` 命中后在后续请求加入顶层工具声明；Focus 先按本轮实际声明识别未加载工具，再校验目标会话。保留实验性末尾加载及显式全量声明，均受会话授权约束。入口：`src/maisaka/{reasoning_engine,runtime,focus/tools,focus/group_runtime,builtin_tool/tool_search}.py`、`src/config/official_configs.py` | `pytests/maisaka/test_tool_discovery.py` 普通/Focus、模式切换、全量声明及成员路由；`test_focus_group_runtime.py` 真实请求与工具批次 | 上游提供等价的授权内发现声明、Focus 未加载提示及成员路由，保显式选择 |
+| N21 tool-discovery | 授权内渐进发现：`capabilities.tool_search_inject_top_level` 默认 `true`；关闭它或保留已开启的 `experimental.tool_search_tail_loading` 时沿末尾加载。显式开启 `capabilities.load_all_tools` 才向 Action 阶段直接声明所有获准工具。Focus 先按本轮实际声明识别未加载工具，再校验目标成员。入口：`src/maisaka/{reasoning_engine,runtime,tool_discovery,focus/tools,focus/group_runtime,builtin_tool/tool_search}.py`、`src/config/official_configs.py` | `pytests/maisaka/test_tool_discovery.py` 普通/Focus、模式切换、全量声明及成员路由；`test_focus_group_runtime.py` 真实请求与工具批次 | 上游提供等价的授权内发现声明、Focus 未加载提示及成员路由，保显式选择 |
 | N22 model-routing | 原任务槽及职责：`src/config/{model_configs,default_model_config}.py`、`src/services/service_task_resolver.py`、`src/emoji_system/emoji_manager.py`、`src/maisaka/{tool_result_condenser,memory/heuristic_injector}.py`、`src/webui/services/ai_search_agent.py`和Dashboard模型任务 | 模型模板迁移、`pytests/plugin_runtime/test_llm_capability_model_args.py`、工具压缩/前端任务回归 | 上游恢复同等路由或用户另行选择新模型职责及迁移 |
 | N23 reply-history | 普通 Replyer 渲染前的逐行身份及有限展示动作：`src/chat/replyer/{maisaka_generator_base,reply_prompt,reply_history}.py`、`src/maisaka/chat_loop_service.py`、`src/plugin_runtime/host/hook_dispatcher.py` | `pytests/neko/test_reply_history.py`；消费者单独验证真实回执、派生索引和名单 | 上游提供等价的本次渲染身份与局部展示接口且消费者迁移完成 |
 | N24 gemini-cache-usage | 原生 Gemini 用量读取 `cachedContentTokenCount`；流式逐字段保留最后上报值，缺失或无效不推定为零。入口：`src/llm_models/model_client/{gemini_client,base_client}.py`、`src/llm_models/utils.py` | `pytests/neko/test_gemini_failure_diagnostics.py::test_gemini_cache_usage_keeps_missing_separate_from_zero` | 上游流式与非流式均使用实际缓存计数，入账仍区分零与未上报 |
@@ -203,7 +206,7 @@ N16仅观察现有请求生命周期，ContextVar绑定本次普通/共享Planne
   `_build_references`、`_recovery_identity`、`_recover_context`。核查新输入水位、参考后接入压力、
   全批原子提交和失败撤快照；常规`_compact`失败丢旧原文合同与只读恢复不可混合。
 - **N15**：`MaisakaReasoningEngine.__init__`、`_run_interruptible_planner`、`run_loop`的finally；
-  `ChatReplyTimingConfig.planner_message_steering`字段说明。初始化/成功重置/消息中止计数/外部取消/
+  `PlannerInterruptController.reset_budget`/`request`、`ChatReplyTimingConfig.planner_message_steering`字段说明。初始化/成功重置/消息中止计数/外部取消/
   service标记清理/回合清理一起核查；只改说明不改变开关默认值。
 - **N01**补充`MaisakaReasoningEngine._ingest_messages`、`_build_history_message`，以及
   `self_message_identity`、`has_self_message`；恢复、发送回传和实时接入均保正式身份去重。
@@ -255,6 +258,7 @@ N16仅观察现有请求生命周期，ContextVar绑定本次普通/共享Planne
 - 参考准备后接入的就绪消息也检查压力。沿既有`max_context_size`规划完整条目，单次至多8批，顺序合并前序摘要；每批不超过既有消息条数，近期原文保留。没有新增Token计量、容量配置或模型预算；超长单条、不可拆批次或必要模板仍可能失败。
 - 以构造链记录的历史Item身份和内容证明归属，再移除全量旧历史；Hook新增参考保留，Hook删除/改写历史或未知工具协议则拒绝替换。摘要只携带当前批次、前序摘要与只读模板；外接Planner未提供此模板时保留输入并失败，不改走其它模型。
 - 全批成功且generation、成员有效性、配置、条目投影及输入水位仍一致，才一次替换；失败、取消、变更或批次耗尽保留原输入，不提前推进`_considered`，按原N11等待新输入。摘要中工具调用只作为资料，不执行或重放unknown。
+- 检查点保留已选视觉内容及逐项完成的工具回执；官方仅有图片摘要的检查点仍可按文字读取，不复原缺失字节。
 - 原有成功快照的常规压缩失败丢旧原文合同保持，新增恢复入口独立；不改共享范围、wait/主动任务、普通steering、模型人设或权限。合成容量拒绝器只证明机制，不代表生产Token上限或真实模型/QQ送达。
 
 ### 私聊自身回传与相邻归属修复（2026-11-04）
@@ -420,7 +424,7 @@ Life已退役且仓库改为私有，2026-10-28用户批准解除公共CI的私�
   已被上游实现、仍需保留或需要移植，再验证相关行为。不要自动追 main/dev，不强推共享历史。
 - GitHub Sync fork 只用于镜像线；不能对维护线使用丢弃提交式同步。
 - 候选合入`neko/main`后，主会话回正式维护目录，后续收尾直接提交`neko/main`，不继续双推`integrate/*`。临时分支/worktree确认无独有改动且无制品依赖后清理；删除目录前先切走会话及相关终端/文件面板，不在仍使用该目录时强制删除。生产仍固定已验业务SHA，不随文档HEAD切换。
-- 上游 18 个 workflow 原样职责留在 `.github/upstream-workflows/`，不在活动 workflow 路径。
+- 本批上游 18 个 workflow 原样归档在 `.github/upstream-workflows/`，此前撤下的留在 Git 历史；`.github/upstream-dependabot.yml` 保存本批上游依赖自动更新定义。
   创建后先关闭 Actions；注册过的继承 workflow 逐个禁用，未注册的也不启用，再开放唯一只读 `neko-ci.yml`。
   因镜像线仍含官方 workflow，**每次推镜像前都要先关闭仓库 Actions，检查新增 workflow 并禁用**；
   不能只看维护分支安全就开放镜像流程。仓库默认 token 只读且不能批准 PR，无生产 secrets/OIDC。

@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_all_registered_source_bytes_match():
     manifest = json.loads((ROOT / "neko-patches.json").read_text(encoding="utf-8"))
-    assert len(manifest["sources"]) == 62
+    assert len(manifest["sources"]) == 64
     for name, digest in manifest["sources"].items():
         assert hashlib.sha256((ROOT / name).read_bytes()).hexdigest() == digest, name
 
@@ -121,13 +121,18 @@ def test_targeted_runtime_upgrade_keeps_reviewed_locked_versions():
     current = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
     before = {package["name"]: package["version"] for package in official["package"]}
     after = {package["name"]: package["version"] for package in current["package"]}
-    reviewed = {"maibot": "1.4.9", "maibot-dashboard": "1.10.9", "maibot-plugin-sdk": "2.23.0"}
+    reviewed = {"maibot": "1.4.10", "maibot-dashboard": "1.10.10", "maibot-plugin-sdk": "2.23.0"}
     added = {"imageio-ffmpeg": "0.8.1", "pycryptodome": "3.24.1", "qrcode": "8.2", "rlottie-python": "1.3.8"}
-    assert after == {**before, **reviewed, **added}
+    release_cli = "maibot-release-cli"
+    assert after == {**before, **reviewed, **added, release_cli: "0.1.0"}
     official_packages = {package["name"]: package for package in official["package"]}
-    for package in current["package"]:
-        if package["name"] not in reviewed and package["name"] not in added:
-            assert package == official_packages[package["name"]]
+    locked_packages = {package["name"]: package for package in current["package"]}
+    for name in official_packages.keys() - reviewed.keys() - added.keys():
+        assert locked_packages[name] == official_packages[name]
+    assert locked_packages[release_cli] == {"name": release_cli, "version": "0.1.0", "source": {"editable": "tools/release"}}
+    assert {"name": release_cli} in locked_packages["maibot"]["dev-dependencies"]["dev"]
+    assert {"name": release_cli} not in locked_packages["maibot"]["dependencies"]
+    assert locked_packages["maibot-dashboard"]["source"] == {"registry": "https://pypi.org/simple"}
     assert manifest["runtime_packages"] == reviewed
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     upstream_project = tomllib.loads(
@@ -147,7 +152,16 @@ def test_only_the_readonly_fork_workflow_is_active():
     assert "contents: read" in text and "pull_request_target" not in text
     assert "id-token:" not in text and "secrets." not in text and "write" not in text
     assert "github.repository == 'RoselindLabs/MaiBot'" in text
-    assert len(list((ROOT / ".github/upstream-workflows").glob("*.yml"))) == 18
+    upstream = json.loads((ROOT / "neko-patches.json").read_text(encoding="utf-8"))["upstream_commit"]
+    paths = subprocess.check_output(
+        ["git", "ls-tree", "-r", "--name-only", upstream, "--", ".github/workflows"], cwd=ROOT,
+    ).decode().splitlines()
+    archived = {path.name: path for path in (ROOT / ".github/upstream-workflows").iterdir()}
+    assert paths and archived.keys() == {Path(path).name for path in paths}
+    for path in paths:
+        data = subprocess.check_output(["git", "show", f"{upstream}:{path}"], cwd=ROOT)
+        assert archived[Path(path).name].read_bytes() == data
+    assert not (ROOT / ".github/dependabot.yml").exists()
 
 
 def test_gate_rejects_empty_missing_failed_or_skipped_groups():

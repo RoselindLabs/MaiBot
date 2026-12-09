@@ -1,5 +1,6 @@
 """持久登录会话；单次交接票据仍仅在本次宿主运行中有效。"""
 
+from collections import OrderedDict
 from contextlib import closing
 from hashlib import sha256
 from pathlib import Path
@@ -24,6 +25,7 @@ logger = get_logger("host.sessions")
 _SESSION_SECONDS = 8 * 60 * 60
 _TICKET_SECONDS = 60
 _MAX_TICKETS = 64
+MAX_SESSIONS = 256
 
 
 class _Session(NamedTuple):
@@ -36,9 +38,10 @@ class _InvalidSessionSchema(ValueError):
 
 
 class HostSessions:
-    """数据库只保存票号摘要与绝对过期时间，认证走内存，不阻塞事件循环。
+    """数据库保存票号摘要、绝对过期时间与登录来源；超过 256 条时淘汰最旧会话。
 
     摘要绑定当前密码：改密码或临时密码轮换后，即使清理会话前进程退出，旧票号也无法恢复。
+    认证走内存，不阻塞事件循环。
     写方法包含同步数据库操作，异步调用方必须使用 asyncio.to_thread。
     """
 
@@ -68,7 +71,7 @@ class HostSessions:
             logger.warning(f"登录会话库损坏，已保留原库并重建会话：{backup}", exc_info=True)
             self._sessions = self._load_sessions()
 
-    def _load_sessions(self) -> Dict[str, _Session]:
+    def _load_sessions(self) -> OrderedDict[str, _Session]:
         with closing(sqlite3.connect(self._path)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS sessions (digest TEXT PRIMARY KEY, expires_at REAL NOT NULL)")
             columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
@@ -80,11 +83,16 @@ class HostSessions:
             # 临时密码每次启动都会轮换，不恢复上一进程的登录。
             if self._credentials.token_source == "temporary":
                 db.execute("DELETE FROM sessions")
+            # NEKO: N19 host-origin — retain persisted expiry while bounding the official session table.
             db.execute("DELETE FROM sessions WHERE expires_at <= ?", (time.time(),))
-            return {
-                digest: _Session(expires_at, origin)
-                for digest, expires_at, origin in db.execute("SELECT digest, expires_at, origin FROM sessions")
-            }
+            db.execute(
+                "DELETE FROM sessions WHERE rowid IN (SELECT rowid FROM sessions ORDER BY rowid DESC LIMIT -1 OFFSET ?)",
+                (MAX_SESSIONS,),
+            )
+            return OrderedDict(
+                (digest, _Session(expires_at, origin))
+                for digest, expires_at, origin in db.execute("SELECT digest, expires_at, origin FROM sessions ORDER BY rowid")
+            )
 
     def _digest(self, session: str) -> str:
         return hmac.new(self._credentials.token.encode("utf-8"), session.encode("utf-8"), sha256).hexdigest()
@@ -116,15 +124,20 @@ class HostSessions:
     def create_session(self, origin: Optional[str] = None) -> str:
         with self._lock:
             now = time.time()
-            self._sessions = {key: record for key, record in self._sessions.items() if record.expires_at > now}
             session = secrets.token_urlsafe(32)
             digest = self._digest(session)
             expires_at = now + _SESSION_SECONDS
+            # NEKO: N19 host-origin — do not expose expiry or cap changes before the DB commit.
+            active = OrderedDict((key, record) for key, record in self._sessions.items() if record.expires_at > now)
             with closing(sqlite3.connect(self._path)) as db, db:
                 db.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
+                if len(active) >= MAX_SESSIONS:
+                    oldest, _ = active.popitem(last=False)
+                    db.execute("DELETE FROM sessions WHERE digest = ?", (oldest,))
                 db.execute("INSERT INTO sessions (digest, expires_at, origin) VALUES (?, ?, ?)", (digest, expires_at, origin))
             # 提交成功后才发布内存状态；写失败不能签发无法恢复的 Cookie。
-            self._sessions[digest] = _Session(expires_at, origin)
+            active[digest] = _Session(expires_at, origin)
+            self._sessions = active
             return session
 
     def _active_session(self, session: Optional[str]) -> Optional[_Session]:

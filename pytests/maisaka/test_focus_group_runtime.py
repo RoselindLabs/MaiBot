@@ -946,6 +946,7 @@ async def test_regroup_transfers_unprocessed_real_messages_only(setup_group, mon
     async def attach(runtime):
         runtime._focus_group = new_group
         new_group.add_member(runtime)
+        return new_group
 
     monkeypatch.setattr(manager, "attach", attach)
     member._reasoning_engine._build_history_message = AsyncMock(return_value=history)

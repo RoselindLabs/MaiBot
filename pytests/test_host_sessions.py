@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 import sqlite3
 import time
 
+from src.host import sessions as session_module
 from src.host.authentication import HostCredentials
 from src.host.sessions import HostSessions
 from src.host.webui_auth import register_host_auth
@@ -66,6 +67,25 @@ def test_password_change_invalidates_persistent_sessions(tmp_path):
     restarted = HostSessions(tmp_path, credentials=HostCredentials(credentials.path))
     assert not restarted.valid(session)
     assert not restarted.valid(other)
+
+
+def test_session_cap_evicts_oldest_without_extending_other_expiry(tmp_path, monkeypatch):
+    monkeypatch.setattr(session_module, "MAX_SESSIONS", 2)
+    credentials = fixed_credentials(tmp_path)
+    sessions = HostSessions(tmp_path, credentials=credentials)
+    oldest = sessions.create_session()
+    remaining = sessions.create_session("http://localhost:7999")
+    latest = sessions.create_session()
+    later = time.time() + 8 * 60 * 60
+
+    assert not sessions.valid(oldest)
+    restarted = HostSessions(tmp_path, credentials=credentials)
+    assert not restarted.valid(oldest)
+    assert restarted.login_origin(remaining) == "http://localhost:7999"
+    assert restarted.valid(latest)
+    monkeypatch.setattr(time, "time", lambda: later)
+    assert not restarted.valid(remaining)
+    assert not restarted.valid(latest)
 
 
 def test_temporary_password_sessions_still_expire_on_restart(tmp_path):

@@ -63,6 +63,21 @@ def history(group):
     return event_store.load_session_subagent_events(session_id=group, before_event_id=1)
 
 
+@pytest.mark.asyncio
+async def test_live_subagent_broadcast_continues_after_an_id_only_present_in_history(ledger, monkeypatch):
+    broadcast = AsyncMock()
+    monkeypatch.setattr(events, "_send_monitor_event", broadcast)
+    data = {"session_id": "a", "task_id": "subagent-2", "focus_scope_id": "group:old"}
+    await events._persist_and_broadcast("subagent.started", [data])
+    unbroadcast = ledger("planner.finalized", {"session_id": "focus:group:old", "run_id": "synthetic"})
+    await events._persist_and_broadcast("subagent.finished", [data])
+
+    assert [call.args[0] for call in broadcast.await_args_list] == ["subagent.started", "subagent.finished"]
+    assert [call.args[1]["event_id"] for call in broadcast.await_args_list] == [
+        unbroadcast["event_id"] - 1, unbroadcast["event_id"] + 1,
+    ]
+
+
 def test_legacy_join_is_member_call_exact_and_keeps_restart_boundaries(ledger):
     a = start(ledger, "a", "call-a")
     b = start(ledger, "b", "call-b")

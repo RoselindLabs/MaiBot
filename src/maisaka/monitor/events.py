@@ -4,6 +4,7 @@
 """
 
 from datetime import datetime
+from enum import Enum
 from typing import Any, Dict, List, Literal, Optional
 import asyncio
 import json
@@ -22,16 +23,19 @@ NON_PERSISTED_EVENTS = {"stage.status", "stage.removed", "stage.snapshot"}
 
 # asyncio.Lock 绑定事件循环，按循环分别持有，循环销毁后自动回收
 _broadcast_locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = weakref.WeakKeyDictionary()
+# NEKO: N18 focus-subagents — ledger writes have a separate order from live-only stage broadcasts.
+_persisted_broadcast_locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = weakref.WeakKeyDictionary()
 
 
-def _get_broadcast_lock() -> asyncio.Lock:
+def _get_broadcast_lock(*, persisted: bool = False) -> asyncio.Lock:
     """获取当前事件循环的广播锁。"""
 
     loop = asyncio.get_running_loop()
-    lock = _broadcast_locks.get(loop)
+    locks = _persisted_broadcast_locks if persisted else _broadcast_locks
+    lock = locks.get(loop)
     if lock is None:
         lock = asyncio.Lock()
-        _broadcast_locks[loop] = lock
+        locks[loop] = lock
     return lock
 
 
@@ -169,7 +173,7 @@ def _serialize_message(message: Any) -> Dict[str, Any]:
         return serialized
 
     raw_role = getattr(message, "role", "unknown")
-    role_str = raw_role.value if hasattr(raw_role, "value") else str(raw_role)
+    role_str = str(raw_role.value) if isinstance(raw_role, Enum) else str(raw_role)
 
     serialized = {
         "role": role_str,
@@ -401,12 +405,35 @@ def _focus_message_payload(event: str, data: Dict[str, Any]) -> Optional[Dict[st
     return payload
 
 
+async def _send_monitor_event(event: str, data: Dict[str, Any]) -> None:
+    from src.webui.routers.websocket.manager import websocket_manager
+
+    await websocket_manager.broadcast_to_topic(
+        domain=MONITOR_DOMAIN,
+        topic=MONITOR_TOPIC,
+        event=event,
+        data=data,
+    )
+
+
+async def _persist_and_broadcast(event: str, payloads: List[Dict[str, Any]]) -> None:
+    """SQLite 写入不阻塞阶段广播；落盘事件沿写入顺序发出。"""
+
+    from src.maisaka.monitor.event_store import record_monitor_event
+
+    # NEKO: N18 focus-subagents — serialize live ledger writes without assuming contiguous event IDs.
+    # A cancelled broadcaster may leave a committed ID that only history will replay.
+    async with _get_broadcast_lock(persisted=True):
+        for payload in payloads:
+            recorded = await asyncio.to_thread(record_monitor_event, event, payload)
+            async with _get_broadcast_lock():
+                await _send_monitor_event(event, recorded)
+
+
 async def _broadcast(event: str, data: Dict[str, Any]) -> None:
     """通过统一 WebSocket 管理器向监控主题广播事件。"""
 
     try:
-        from src.webui.routers.websocket.manager import websocket_manager
-
         if event in {"stage.status", "stage.removed"}:
             from src.common.runtime_loop import get_main_loop
             from src.desktop_pet.service import desktop_pet_service
@@ -417,21 +444,13 @@ async def _broadcast(event: str, data: Dict[str, Any]) -> None:
 
         data = _enrich_session_identity(data)
         focus_payload = _focus_message_payload(event, data)
-        # 写库分配 event_id 与广播须在同一临界区内完成，保证前端按 event_id 递增收到事件；
-        # 否则并发广播可能乱序，前端补发游标越过尚未送达的事件，断线重连后该事件永久丢失。
-        async with _get_broadcast_lock():
-            for payload in ([data, focus_payload] if focus_payload is not None else [data]):
-                broadcast_data = payload
-                if event not in NON_PERSISTED_EVENTS:
-                    from src.maisaka.monitor.event_store import record_monitor_event
-
-                    broadcast_data = await asyncio.to_thread(record_monitor_event, event, payload)
-                await websocket_manager.broadcast_to_topic(
-                    domain=MONITOR_DOMAIN,
-                    topic=MONITOR_TOPIC,
-                    event=event,
-                    data=broadcast_data,
-                )
+        payloads = [data, focus_payload] if focus_payload is not None else [data]
+        if event in NON_PERSISTED_EVENTS:
+            async with _get_broadcast_lock():
+                for payload in payloads:
+                    await _send_monitor_event(event, payload)
+            return
+        await _persist_and_broadcast(event, payloads)
     except Exception as exc:
         logger.warning(f"MaiSaka 监控事件广播失败: {exc}", exc_info=True)
 

@@ -13,10 +13,11 @@ class Writer:
         self.peer = peer
         self.writes = 0
 
-    def write(self, data):
-        self.writes += 1
-        if self.peer:
-            self.peer.feed_data(data)
+    def writelines(self, chunks):
+        for chunk in chunks:
+            self.writes += 1
+            if self.peer is not None:
+                self.peer.feed_data(chunk)
 
     async def drain(self):
         pass

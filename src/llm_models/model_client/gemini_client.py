@@ -2,11 +2,13 @@
 
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
+from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Coroutine, Dict, List, Optional, Tuple, cast
 
 import asyncio
 import base64
 import binascii
+import inspect
 import io
 import json
 import uuid
@@ -28,6 +30,7 @@ from google.genai.types import (
     EmbedContentResponse,
     FunctionCall,
     FunctionCallingConfig,
+    FunctionCallingConfigMode,
     FunctionDeclaration,
     FunctionResponse,
     GenerateContentConfig,
@@ -47,6 +50,7 @@ from google.genai.types import (
 from src.common.logger import get_logger
 from src.common.http_client import get_shared_ssl_context
 from src.config.model_configs import APIProvider, ModelInfo
+from src.llm_models.request_privacy import request_snapshots_suppressed
 from src.llm_models.exceptions import (
     ContentBlockedError,
     EmptyResponseException,
@@ -698,6 +702,12 @@ async def _default_stream_response_handler(
         if not reasoning_buffer.closed:
             reasoning_buffer.close()
         raise
+    finally:
+        closer = getattr(response_stream, "aclose", None)
+        if callable(closer):
+            close_result = closer()
+            if inspect.isawaitable(close_result):
+                await close_result
 
 
 # NEKO: N08 gemini-fallback — 首候选异常仅记数量与相等关系，不记录正文或改解析结果。
@@ -886,6 +896,35 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
         usage = AdapterClient._build_usage_record(model_info, usage_record)
         usage.prompt_cache_infer_miss = False
         return usage
+
+    async def aclose(self) -> None:
+        """关闭 Gemini 同步客户端与异步传输。"""
+        self.client.close()
+        await self.client.aio.aclose()
+
+    def _save_failed_snapshot(
+        self,
+        serializer: Callable[[Any], Dict[str, Any]],
+        request: ResponseRequest | EmbeddingRequest | AudioTranscriptionRequest,
+        error: Exception,
+        model_info: ModelInfo,
+        operation: str,
+        provider_request: Dict[str, Any],
+    ) -> Path | None:
+        """在工作线程内序列化失败快照。"""
+        # NEKO: N07 gemini-diagnostics — keep private requests out of snapshot serialization and diagnostics.
+        if request_snapshots_suppressed():
+            return None
+        return save_failed_request_snapshot(
+            api_provider=self.api_provider,
+            client_type="gemini",
+            error=error,
+            internal_request=serializer(request),
+            model_info=model_info,
+            operation=operation,
+            provider_request=provider_request,
+            trace_context=request.trace_context,
+        )
 
     @staticmethod
     def clamp_thinking_budget(extra_params: Dict[str, Any] | None, model_id: str) -> int:
@@ -1121,7 +1160,9 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
                 enable_google_search=enable_google_search,
             )
             if request.tool_choice == "none":
-                generation_config.tool_config = ToolConfig(function_calling_config=FunctionCallingConfig(mode="NONE"))
+                generation_config.tool_config = ToolConfig(
+                    function_calling_config=FunctionCallingConfig(mode=FunctionCallingConfigMode.NONE)
+                )
             snapshot_provider_request["request_kwargs"] = {
                 "config": generation_config,
                 "contents": contents,
@@ -1185,15 +1226,13 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
         except (ClientError, ServerError) as exc:
             status_code = int(getattr(exc, "code", 500) or 500)
             snapshot_path = await asyncio.to_thread(
-                save_failed_request_snapshot,
-                api_provider=self.api_provider,
-                client_type="gemini",
-                error=exc,
-                internal_request=serialize_response_request_snapshot(request),
-                model_info=model_info,
-                operation="models.generate_content",
-                provider_request=snapshot_provider_request,
-                trace_context=request.trace_context,
+                self._save_failed_snapshot,
+                serialize_response_request_snapshot,
+                request,
+                exc,
+                model_info,
+                "models.generate_content",
+                snapshot_provider_request,
             )
             wrapped_error = RespNotOkException(status_code, str(exc))
             attach_request_snapshot(wrapped_error, snapshot_path)
@@ -1201,30 +1240,26 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
         except (UnknownFunctionCallArgumentError, UnsupportedFunctionError, FunctionInvocationError) as exc:
             wrapped_error = RespParseException(None, f"Gemini 工具调用参数错误: {exc}")
             snapshot_path = await asyncio.to_thread(
-                save_failed_request_snapshot,
-                api_provider=self.api_provider,
-                client_type="gemini",
-                error=wrapped_error,
-                internal_request=serialize_response_request_snapshot(request),
-                model_info=model_info,
-                operation="models.generate_content",
-                provider_request=snapshot_provider_request,
-                trace_context=request.trace_context,
+                self._save_failed_snapshot,
+                serialize_response_request_snapshot,
+                request,
+                wrapped_error,
+                model_info,
+                "models.generate_content",
+                snapshot_provider_request,
             )
             attach_request_snapshot(wrapped_error, snapshot_path)
             raise wrapped_error from exc
         except (ContentBlockedError, EmptyResponseException) as exc:
             # NEKO: N08 gemini-fallback — 拦截保原失败快照与终态，不当普通空响应重试。
             snapshot_path = await asyncio.to_thread(
-                save_failed_request_snapshot,
-                api_provider=self.api_provider,
-                client_type="gemini",
-                error=exc,
-                internal_request=serialize_response_request_snapshot(request),
-                model_info=model_info,
-                operation="models.generate_content",
-                provider_request=snapshot_provider_request,
-                trace_context=request.trace_context,
+                self._save_failed_snapshot,
+                serialize_response_request_snapshot,
+                request,
+                exc,
+                model_info,
+                "models.generate_content",
+                snapshot_provider_request,
             )
             attach_request_snapshot(exc, snapshot_path)
             raise
@@ -1232,15 +1267,13 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
             if has_request_snapshot(exc):
                 raise
             snapshot_path = await asyncio.to_thread(
-                save_failed_request_snapshot,
-                api_provider=self.api_provider,
-                client_type="gemini",
-                error=exc,
-                internal_request=serialize_response_request_snapshot(request),
-                model_info=model_info,
-                operation="models.generate_content",
-                provider_request=snapshot_provider_request,
-                trace_context=request.trace_context,
+                self._save_failed_snapshot,
+                serialize_response_request_snapshot,
+                request,
+                exc,
+                model_info,
+                "models.generate_content",
+                snapshot_provider_request,
             )
             wrapped_error = (
                 exc
@@ -1251,12 +1284,6 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
             if wrapped_error is exc:
                 raise
             raise wrapped_error from exc
-        except (UnknownFunctionCallArgumentError, UnsupportedFunctionError, FunctionInvocationError) as exc:
-            raise RespParseException(None, f"Gemini 工具调用参数错误: {exc}") from exc
-        except EmptyResponseException:
-            raise
-        except Exception as exc:
-            raise NetworkConnectionError(str(exc)) from exc
 
     async def _execute_embedding_request(
         self,
@@ -1296,15 +1323,13 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
         except (ClientError, ServerError) as exc:
             status_code = int(getattr(exc, "code", 500) or 500)
             snapshot_path = await asyncio.to_thread(
-                save_failed_request_snapshot,
-                api_provider=self.api_provider,
-                client_type="gemini",
-                error=exc,
-                internal_request=serialize_embedding_request_snapshot(request),
-                model_info=model_info,
-                operation="models.embed_content",
-                provider_request=snapshot_provider_request,
-                trace_context=request.trace_context,
+                self._save_failed_snapshot,
+                serialize_embedding_request_snapshot,
+                request,
+                exc,
+                model_info,
+                "models.embed_content",
+                snapshot_provider_request,
             )
             wrapped_error = RespNotOkException(status_code, str(exc))
             attach_request_snapshot(wrapped_error, snapshot_path)
@@ -1313,15 +1338,13 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
             if has_request_snapshot(exc):
                 raise
             snapshot_path = await asyncio.to_thread(
-                save_failed_request_snapshot,
-                api_provider=self.api_provider,
-                client_type="gemini",
-                error=exc,
-                internal_request=serialize_embedding_request_snapshot(request),
-                model_info=model_info,
-                operation="models.embed_content",
-                provider_request=snapshot_provider_request,
-                trace_context=request.trace_context,
+                self._save_failed_snapshot,
+                serialize_embedding_request_snapshot,
+                request,
+                exc,
+                model_info,
+                "models.embed_content",
+                snapshot_provider_request,
             )
             wrapped_error = (
                 exc
@@ -1337,15 +1360,13 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
         if not raw_response.embeddings:
             exc = RespParseException(raw_response, "Gemini 嵌入响应解析失败，缺少 embeddings 字段。")
             snapshot_path = await asyncio.to_thread(
-                save_failed_request_snapshot,
-                api_provider=self.api_provider,
-                client_type="gemini",
-                error=exc,
-                internal_request=serialize_embedding_request_snapshot(request),
-                model_info=model_info,
-                operation="models.embed_content",
-                provider_request=snapshot_provider_request,
-                trace_context=request.trace_context,
+                self._save_failed_snapshot,
+                serialize_embedding_request_snapshot,
+                request,
+                exc,
+                model_info,
+                "models.embed_content",
+                snapshot_provider_request,
             )
             attach_request_snapshot(exc, snapshot_path)
             raise exc
@@ -1437,15 +1458,13 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
         except (ClientError, ServerError) as exc:
             status_code = int(getattr(exc, "code", 500) or 500)
             snapshot_path = await asyncio.to_thread(
-                save_failed_request_snapshot,
-                api_provider=self.api_provider,
-                client_type="gemini",
-                error=exc,
-                internal_request=serialize_audio_request_snapshot(request),
-                model_info=model_info,
-                operation="models.generate_content",
-                provider_request=snapshot_provider_request,
-                trace_context=request.trace_context,
+                self._save_failed_snapshot,
+                serialize_audio_request_snapshot,
+                request,
+                exc,
+                model_info,
+                "models.generate_content",
+                snapshot_provider_request,
             )
             wrapped_error = RespNotOkException(status_code, str(exc))
             attach_request_snapshot(wrapped_error, snapshot_path)
@@ -1454,15 +1473,13 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
             if has_request_snapshot(exc):
                 raise
             snapshot_path = await asyncio.to_thread(
-                save_failed_request_snapshot,
-                api_provider=self.api_provider,
-                client_type="gemini",
-                error=exc,
-                internal_request=serialize_audio_request_snapshot(request),
-                model_info=model_info,
-                operation="models.generate_content",
-                provider_request=snapshot_provider_request,
-                trace_context=request.trace_context,
+                self._save_failed_snapshot,
+                serialize_audio_request_snapshot,
+                request,
+                exc,
+                model_info,
+                "models.generate_content",
+                snapshot_provider_request,
             )
             wrapped_error = (
                 exc

@@ -93,7 +93,7 @@ class LoopHarness:
         self.pending.append(message)
         MaisakaHeartFlowChatting._request_planner_interrupt_for_message(self.runtime, message)
 
-    async def prepare(self):
+    async def prepare(self, *, selected_history=None):
         self.preparations += 1
         if self.preparation_race:
             self.message(f"prepare-{self.preparations}")
@@ -133,7 +133,7 @@ class LoopHarness:
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-        assert self.engine._planner_message_interrupts == 0
+        assert self.runtime._planner_interrupt._remaining_interrupts == 2
         assert self.runtime._planner_interrupt.request() == "idle"
         assert self.runtime._chat_loop_service.set_interrupt_flag.call_args.args == (None,)
         assert all(child.done() for child in self.children)
@@ -200,7 +200,7 @@ async def test_external_cancel_cleans_request_and_next_turn(monkeypatch, protect
         await h.next_request()
         h.message("new-turn")
         await h.next_request()
-        assert h.engine._planner_message_interrupts == 1
+        assert h.runtime._planner_interrupt._remaining_interrupts == 1
     finally:
         await h.close(task)
 
@@ -218,7 +218,7 @@ async def test_disabled_steering_keeps_request_and_messages(monkeypatch):
         await h.next_request()
         assert h.cancelled == 0
         assert len(h.ingested) == 20
-        assert h.engine._planner_message_interrupts == 0
+        assert h.runtime._planner_interrupt._remaining_interrupts == 2
     finally:
         await h.close(task)
 
@@ -236,7 +236,7 @@ async def test_protected_request_failure_ends_turn_without_retry(monkeypatch):
     release.set()
     with pytest.raises(ValueError, match="synthetic failure"):
         await task
-    assert h.engine._planner_message_interrupts == 0
+    assert h.runtime._planner_interrupt._remaining_interrupts == 2
     assert [m.message_id for m in h.pending] == ["unconsumed"]
     assert len(h.children) == 3
     assert all(child.done() for child in h.children)
