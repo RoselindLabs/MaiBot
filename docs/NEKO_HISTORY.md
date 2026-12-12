@@ -8,15 +8,22 @@
 
 | 版本 | 集成与发布 | 当批变更与迁移 |
 | --- | --- | --- |
-| 1.4.10 | [源码与验证](#integration-1410) · [生产上线](#release-1410) | [合并决定](../NEKO_FORK.md#1410-合并决定) · 配置数值校验与索引 |
+| 1.4.10 | [源码与验证](#integration-1410) · [生产上线](#release-1410) | [合并决定](../NEKO_FORK.md#1410-合并决定) · [N11 动作补判 20 秒](#judge-1410) |
 | 1.4.9 | [合并决定](#decisions-149) · [上线](#release-149) | [N24 缓存统计](#gemini-cache-usage) · [N12 搜索摘录](#n12-web-excerpts-release) · [N21 工具发现](#n21-focus-discovery-rejection) |
-| 1.4.8 | [合并决定](#decisions-148) · [上线](#release-148) | [1.4.8 验证范围](#release-148) |
+| 1.4.8 | [合并决定](#decisions-148) · [上线](#release-148) | 原生语音、会话查看频率与 Worker 就绪判定 |
 | 1.4.6 | [集成与上线](#release-146) | 主库 52 → 55、N23 回复历史 |
-| 1.4.5 | [合并决定](#decisions-145) · [上线](#release-145) | [当批兼容性取舍](#decisions-145) |
+| 1.4.5 | [合并决定](#decisions-145) · [上线](#release-145) | 主库升级与配置兼容 |
 | 1.4.3 | [合并决定](#decisions-143) · [上线](#release-143) | [Focus 迁移](#focus-migration-143) · [N08 模型回落](#release-n08) · [N18 子代理观察](#release-n18) |
 | 1.3 系列 | [旧版迁移](#release-1319) · [同版维护](#release-1319-increments) | [1.3.18 漂移拆分](#1318配置副本迁移历史专用) · [1.3.19 配置](#1319配置与发布历史) · [旧版超时入口](#timeout-dashboard-1913) |
 
 跨版本查阅：[来源演进](#patch-evolution) · [验证历史](#verification-history) · [现行发布流程](../NEKO_FORK.md#发布与迁移边界)
+
+<a id="judge-1410"></a>
+## 2026-12-12：N11 Planner 动作补判延长至 20 秒
+
+- 仅当 Planner 已有正文但缺少工具调用且允许 `reply` 和 `wait` 时触发。旧补判在等待模型返回时碰到独立的 10 秒上限；本次延至 20 秒。模型分工、单候选超时、表达选择预算及 Focus 失败恢复规则保持。见[超时层次](../NEKO_FORK.md#模型请求超时)。
+- 同版从 `a37e829e5` 切换至 `d24ebd834`。本地固定夹具 890 项通过，[同 SHA CI](https://github.com/RoselindLabs/MaiBot/actions/runs/48963005009) 的 Linux、Windows 合同、源码包和汇总门禁通过。复用相同源码树的 344 个 Dashboard 文件与原锁定环境。
+- 北京时间 18:30:42 Worker 就绪，停机 67.49 秒。Unix IPC、Host 首页与认证插件清单通过，10 启用／21 停用；主库 63、记忆元库 31，核心行数未减少。
 
 <a id="integration-1410"></a>
 ## 2026-12-09：1.4.10 源码合并
