@@ -26,7 +26,7 @@ from .context.messages import LLMContextMessage, SessionBackedMessage
 logger = get_logger("maisaka_planner_action_judge")
 
 # NEKO: N11 focus-recovery — action repair has one bounded request window.
-JUDGE_TIMEOUT_SECONDS = 10.0
+JUDGE_TIMEOUT_SECONDS = 20.0
 JUDGE_SOURCE = "action_judge"
 
 

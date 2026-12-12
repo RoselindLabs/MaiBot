@@ -2,8 +2,16 @@
 
 这是 [Mai-with-u/MaiBot](https://github.com/Mai-with-u/MaiBot) 的薄维护 fork，
 保留完整上游历史、作者归属和原 GPL-3.0/第三方许可，不是独立原创或官方发行。
-当前基线与已部署修订只在下表维护；首个维护基线1.3.15/062d45cf及初始补丁历史保留。
-软件包仍使用上游版本号，具体修订以 **upstream SHA + fork SHA** 识别；未向官方 PyPI 包名发布。
+首个维护基线为 `1.3.15 / 062d45cf`。软件包沿用上游版本号，具体修订以 **上游 SHA + 维护 SHA** 识别；未向官方 PyPI 包名发布。
+
+## 当前源码与阅读入口
+
+- **查版本**：[当前维护状态](#当前维护状态) · [本版合并决定](#本版合并决定) · [来源与摘要](neko-patches.json)
+- **做升级**：[补丁台账](#升级补丁台账稳定id) · [上游同步](#分支与上游同步) · [验证与 CI](#本地验证与-ci) · [发布与回退](#发布与迁移边界)
+- **查行为**：[Focus](#已确认行为选择及迁移边界) · [Host 认证](#host-认证与运维接口合同) · [缓存统计](#gemini-cache-accounting) · [文件](#文件能力的选择) · [语音识别](#语音识别) · [请求超时](#模型请求超时)
+- **追溯变更**：[维护历史与验收](docs/NEKO_HISTORY.md) · [上游更新日志](changelogs/changelog.md)
+
+维护 HEAD 从 Git 读取，运行修订以实例来源登记为准。核对待发布内容时比较 `deployed..target`，纯文档提交无需补部署。实例配置、插件清单、备份路径和私有验收材料归运维记录。
 
 <a id="143-当前维护状态2026-11-10已上线"></a>
 <a id="143-当前维护状态2026-11-12整理"></a>
@@ -24,6 +32,7 @@
 | 库版本 | 主库 63、记忆元库 31，版本保持；主库首次启动仍补齐性能索引并换用新版会话时间索引 |
 | 适配器 | 无 SnowLuma 或外置 Telegram 配套升版要求；N17 仍撤回 |
 
+<a id="本版合并决定"></a>
 ### 1.4.10 合并决定
 
 - **N05/N06/N12 keep**：可信工具身份仍需插件 opt-in；保原 uv 来源错误归属、三语检索证据及真实会话摘录授权。**N17 retired**：外置 Telegram 按原登记与启停运行。
@@ -32,30 +41,12 @@
 - **N13/N14 port**：沿上游 Dashboard 观察页和模型管理源码移植 N08/N13/N16/N18/N22；用同提交的 `dashboard/bun.lock`、Bun 1.2.1 冻结安装和 `bun run build` 生成匹配静态制品。锁中官方 PyPI Dashboard 包用于依赖，发布须使用包含维护补丁的配套制品。继承 workflow 与 Dependabot 配置归档；维护发布沿既有事务入口。
 - **N25 new**：Dashboard 固定 CodeMirror View 至 `6.43.15`。官方锁的 `6.44.2` 在真实键盘全选替换多行正文时多留一行，导致回车缩进错误；复用编辑器现有实现和其余依赖。
 
-### 1.4.9 合并决定
+## 运行行为与配置
 
-当批取舍见 [1.4.9 合并决定存档](docs/NEKO_HISTORY.md#decisions-149)，上线证据见 [1.4.9 历史记录](docs/NEKO_HISTORY.md#release-149)。
+<a id="n18-共享focus子代理观察修复11月13日已部署"></a>
+### N18 共享 Focus 子代理观察
 
-### 1.4.8 合并决定
-
-当批取舍见 [1.4.8 合并决定存档](docs/NEKO_HISTORY.md#decisions-148)，上线证据见 [1.4.8 历史记录](docs/NEKO_HISTORY.md#release-148)。
-
-### 1.4.6 合并决定
-
-此前的补丁取舍、52→55 迁移与 N23 上线证据归[1.4.6 历史记录](docs/NEKO_HISTORY.md#release-146)。现行行为见下方按 ID 维护的台账。
-
-**维护导航**：[发布流程](#发布与迁移边界) · [验证/CI](#本地验证与-ci) · [上游同步](#分支与上游同步) · [补丁台账](#升级补丁台账稳定id) · [Gemini 缓存统计](#gemini-cache-accounting) · [Focus边界](#已确认行为选择及迁移边界) · [Host认证](#host-认证与运维接口合同) · [文件能力](#文件能力的选择) · [历史证据](docs/NEKO_HISTORY.md)。
-
-本文件维护fork行为合同、验证和同步边界。实例端口/PID、配置/名单、插件版本总表、备份路径及详细日期验收
-归所属运维记录，不复制进公开fork；源码、文档、CI artifact和生产部署是不同状态。本文保存现行合同与唯一补丁台账，旧版本迁移/来源数量/验收数字归[历史](docs/NEKO_HISTORY.md)；各README只作入口，上游更新日志保留在`changelogs/changelog.md`。
-
-### 1.4.5 已授权的集成取舍
-
-当批取舍见 [1.4.5 合并决定存档](docs/NEKO_HISTORY.md#decisions-145)，验证与上线证据见 [11 月 15 日发布记录](docs/NEKO_HISTORY.md#release-145)。
-
-### N18 共享Focus子代理观察修复（11月13日已部署）
-
-现行N18行为如下；首次验证和发布数字归[13日记录](docs/NEKO_HISTORY.md#release-n18)，已由当前版本继承。
+[首次验证与发布](docs/NEKO_HISTORY.md#release-n18)
 
 - `subagent.started`从工具调用metadata捕获派发时`focus_scope_id`；显式空值表示普通派发。成员执行会话、权限、任务管理器和结果交付保持原归属。
 - 子代理全部生命周期仍记录在真实成员下，Dashboard先按成员累积，再按开始事件的不可变归属投影共享组；任务键包含成员与开始事件，工具卡定位携带成员＋调用ID。成员重启仍消费真实`session.start`，不复制组启动或按结束时当前组重新分配。
@@ -66,7 +57,8 @@
 N17为已撤回的Telegram宿主候选，不复用其编号；新观察行为登记N18。
 
 <a id="11月11日n08配置扩展源码候选未部署"></a>
-### N08任务内可配置回落（11月11日已上线）
+<a id="n08任务内可配置回落11月11日已上线"></a>
+### N08 任务内可配置回落
 
 沿既有`model_task_config.<task>`新增`gemini_fallback_mode`和`gemini_fallback_model`，
 模型任务配置沿现有模板生成/迁移，无新UpgradeHook；当前版本见顶部状态表。
@@ -79,14 +71,6 @@ N17为已撤回的Telegram宿主候选，不复用其编号；新观察行为登
 N08只扩展目标筛选，不改PROHIBITED_CONTENT、显式单模型、流式块、原有限重试或目标上下文重建边界。
 前端沿现有功能分配/任务编辑，字段合同同后端；不以新增设置为由改变实例模型、人设或供应商。
 精确源集合与hash只维护`neko-patches.json`；首次验证与制品摘要归[11日记录](docs/NEKO_HISTORY.md#release-n08)。构建输入一致且制品摘要匹配才复用，前端本地验收不冒充后端CI覆盖。
-
-### 11月10日已上线快照
-
-旧链接入口；完整快照归[1.4.3历史](docs/NEKO_HISTORY.md#release-143)，不作为当前版本。
-
-### 本次逐项集成决定
-
-此旧入口指1.4.3批次，见[当时keep/port记录](docs/NEKO_HISTORY.md#decisions-143)；当前取舍见[1.4.10](#1410-合并决定)。
 
 ### 已确认行为选择及迁移边界
 
@@ -127,17 +111,7 @@ N08只扩展目标筛选，不改PROHIBITED_CONTENT、显式单模型、流式�
   不能直接当新结构写回。当前主库与记忆元库版本见状态表。回退须连同Host状态、旧环境/锁/dist恢复，
   保留切换后新增的unknown及外部动作现场。
 
-## 当前源码与阅读入口
-
-当前版本/已验业务修订只维护顶部状态表，实际维护HEAD由Git读取；实例运行SHA仍由来源登记确认。
-读代码先看[稳定补丁台账](#升级补丁台账稳定id)，操作先读[发布/迁移](#发布与迁移边界)、
-[验证](#本地验证与-ci)及[上游同步](#分支与上游同步)。下文首次交付时的旧数量/测试结果不充当现行状态。
-
 ## 维护差异
-
-### 历史增量发布范围（2026-11-06，已被顶部1.4.3状态接续）
-
-旧链接入口；当批N16增量来源和验收归[补丁演进](docs/NEKO_HISTORY.md#patch-evolution)。实际未发布差异比较`deployed..target`，不以文档前移补发。
 
 ### 升级补丁台账（稳定ID）
 
@@ -165,7 +139,7 @@ N08只扩展目标筛选，不改PROHIBITED_CONTENT、显式单模型、流式�
 | N08 gemini-fallback | 首候选解析、结构化拦截、任务内可配置备用：`src/llm_models/{exceptions,utils_model,model_client/gemini_client}.py`；`src/config/{config,model_configs,shared_models}.py`、`src/host/shared_models.py`、`src/webui/routers/config.py` | `pytests/neko/test_gemini_failure_diagnostics.py`，含真实保存/迁移、非法引用及跨Bot保护 | 上游同时满足候选解析、未输出/未锁模型、候选交集、三态配置与有限重试 |
 | N09 rpc-media | 官方双端32MiB、维护协商媒体表/同图去重：`src/plugin_runtime/{protocol/hook_media,protocol/envelope,host/rpc_server,runner/rpc_client}.py` | `pytests/neko/test_rpc_frame_limit.py`、`test_hook_media_wire.py` | 上游兼容旧端、限制还原帧大小、失败不重放 |
 | N10 gif-frames | 浮点MSE已由上游吸收；保留单帧/非正上限：`src/common/utils/utils_image.py::ImageUtils.gif_2_static_image` | `pytests/neko/test_gif_static_image.py` | 上游覆盖uint8溢出、max_frames及阈值边界 |
-| N11 focus-recovery | 请求失败等新输入恢复、失效成员隔离、检查点保留已选视觉、无执行快照时有限只读摘要：`src/maisaka/focus/{group_runtime,context}.py`、`src/maisaka/chat_loop_service.py`、`src/maisaka/context/compaction.py` | `pytests/maisaka/test_focus_group_runtime.py`、`pytests/neko/test_focus_recovery.py` | 上游保新输入唤醒、有限摘要原子提交、失败保留输入、视觉可恢复、无自动重试循环及unknown不重放 |
+| N11 focus-recovery | Planner 动作补判限时 20 秒、请求失败等新输入恢复、失效成员隔离、检查点保留已选视觉、无执行快照时有限只读摘要：`src/maisaka/planner_action_judge.py`、`src/maisaka/focus/{group_runtime,context}.py`、`src/maisaka/chat_loop_service.py`、`src/maisaka/context/compaction.py` | `pytests/maisaka/test_planner_action_judge.py`、`pytests/maisaka/test_focus_group_runtime.py`、`pytests/neko/test_focus_recovery.py` | 上游保等价补判时限、新输入唤醒、有限摘要原子提交、失败保留输入、视觉可恢复、无自动重试循环及unknown不重放 |
 | N12 subagent-evidence | 子代理按证据是否足够收尾，区分摘录、原文与图片；派发 Neko Web 搜索时提供同会话获准的摘录查询。入口：`prompts/{zh-CN,en-US,ja-JP}/main/agent/maisaka_subagent.prompt`、`src/maisaka/builtin_tool/subagent.py` | 三语提示人工核对、`pytests/neko/test_focus_subagents.py` 的实际派发合同及来源 hash；提示不证明模型遵循 | 上游覆盖来源 URL、证据层级、按缺口收尾以及获准的摘录查询 |
 | N13 dashboard-echo | 群/私聊自身回传展示合并：`dashboard/src/routes/monitor/maisaka-monitor.tsx`的`getSelfEchoIdentity`及气泡投影 | 对应监控合成样本、前端类型/构建、实际静态hash；无独立N13自动测试文件 | 上游按正式消息身份合并，缺身份和无出站对应仍保留 |
 | N14 runtime-lock | `uv.lock`、固定SDK/TTS测试fixture、CI与包门禁：`scripts/neko_*.py`、`pytests/neko/`、`.github/workflows/neko-ci.yml` | 完整契约、隔离源包导入、来源集合核对 | 不因上游删除锁撤销；需明确新的可复现依赖与验证策略 |
@@ -195,7 +169,9 @@ N16仅观察现有请求生命周期，ContextVar绑定本次普通/共享Planne
 - 明确返回 `0` 的请求纳入统计，缺失或无效的计数不参与命中率，即使同一模型之前有过命中。统计按有记录的输入 token 加权；缺字段仍保留总用量，历史记录不回填。其他协议沿各自原有统计规则。
 - 该修复读取模型响应，不创建缓存，也不依赖中转服务的详细请求日志或用量统计开关。发布与验证见 [N24 历史记录](docs/NEKO_HISTORY.md#gemini-cache-usage)。
 
-**稳定入口补充（不依赖行号；测试与撤销条件见同ID表项）**：
+### 补丁实现入口补充
+
+测试与撤销条件见[台账](#升级补丁台账稳定id)对应 ID。
 
 - **N11迁移工具**：`scripts/neko_prepare_143.py::prepare_focus_groups`，验证在`pytests/neko/test_release_143.py`；仅处理旧配置副本，不是运行时ready桥，也不修改官方`src/maisaka/focus/manager.py`。
 - **N16**：`observe_planner`/`report_progress`、`MaisakaReasoningEngine._run_planner_request`与Focus `_run_turn`接入，`FocusGroupRuntime._set_stage`/`_publish_monitor_stage`接官方组级监控；UI沿上表观察页，不沿旧独立状态页。
@@ -223,9 +199,6 @@ N16仅观察现有请求生命周期，ContextVar绑定本次普通/共享Planne
 **每次正式tag合并的核对记录**：在集成提交说明中逐ID记`keep / port / retire`及上游SHA、差异入口和验证结果。
 只在等价证据成立后retire；同时移除对应维护注释、更新来源hash/集合及行为文档，保历史提交。
 一个文件可能承载多个ID，不能整文件选择ours/theirs。测试通过不代替确认上游是否改变了用户策略。
-
-**三个版本分开看**：上游基线来自清单`upstream_commit`；维护HEAD来自Git；部署SHA来自实例来源登记。
-部署后按`deployed..HEAD`列实际未发布差异，纯文档前移不列为待上线业务。本文不写自指HEAD或假定推送即部署。
 
 ### N15 普通快速反应有限打断（2026-11-06）
 
@@ -362,20 +335,28 @@ N16仅观察现有请求生命周期，ContextVar绑定本次普通/共享Planne
    当前官方Files可管理/下载/收发附件及读取基础文本，开启不等于自动看图或视频分析，
    也不能保证修复QQ取址。本轮不开官方Files、不迁移协议端；已有文档能力和授权保持。
 
+## 语音识别
+
+聊天语音由适配器提供音频，宿主负责转写。排查时按以下顺序检查：
+
+1. **消息入口**：确认适配器交付了音频字节，并开启 `voice.enable_asr`。普通入站语音走 [`get_voice_text`](src/common/utils/utils_voice.py)。
+2. **模型分工**：在模型库添加类型为 `asr` 的模型，在「分工 → 语音识别」选用它。任务键为 `voice`，与语音合成 `tts` 分开。接本地服务时，选「填写其他连接信息」，核对连接地址和模板发送的模型标识。
+3. **转写接口**：普通 OpenAI 兼容连接在厂商基址后请求 `/audio/transcriptions`，上传 `model` 和音频文件 `file`。服务应能解码实际音频并返回 `{"text":"转写内容"}`。`deepseek-asr` 走专用路径，不能当作通用模板。见[语音模板](dashboard/src/routes/config/model/components/SpeechTemplateForm.tsx)和[请求实现](src/llm_models/model_client/openai_client.py)。
+
+[插件转写](src/plugin_runtime/capabilities/core.py)可指定任务，缺省也走 `voice`。更换该分工会影响共用它的插件；长音轨还要核对调用方的等待上限。验证时分别检查短语音和长音轨，模型库的通用测试按钮不验证转写。
+
 <a id="模型请求超时在哪里设置"></a>
 ## 模型请求超时
 
 以下入口按顶部锁定版本的 Dashboard 源码核对。
+
+- **Planner 动作补判（N11）**：Planner 只返回正文且可选 `reply` 和 `wait` 时，调用 `fast_model` 补判。维护源码的 [`JUDGE_TIMEOUT_SECONDS`](src/maisaka/planner_action_judge.py) 给整个补判请求 20 秒，包含候选切换和重试。报错中的 `planner_action_judge` 是补判标识。这个上限与普通 Planner 请求、N03 表达选择分开计时。
 
 - **单次 API 请求**：在 Host 选定 Bot 后进入 **模型管理 → 模型库**（`/config/model?tab=configuration`），在 **模型厂商** 中选实际使用的厂商（桌面侧栏、移动端下拉）。点击厂商卡片的铅笔按钮 **编辑厂商 → 高级配置 → 超时（秒）**。配置键是公共 `host/model_catalog.toml` 中 `[[api_providers]]` 的 `timeout`，按模型的 `api_provider` 匹配厂商 `name`。影响同一厂商的模型；Gemini 客户端将秒换算为毫秒。界面提示的默认 30 秒与后端默认 120 秒不同，实际以已保存配置为准。
 - **任务对单个候选的整段尝试**：进入 **模型管理 → 分工**（`/config/model`），在对应任务中点 **编辑 → 参数 → 超时（秒）**。实例 `config/model_config.toml` 中对应 `model_task_config.<task>.hard_timeout`，例如 `planner` 或 `replyer`；含该候选的重试和间隔，到期仍可按原调度切下一个候选。它可以先于单次 API 超时触发，与 [N03 整段表达选择 20 秒预算](#升级补丁台账稳定id) 也各自独立。
 
 入口见 `dashboard/src/routes/config/model.tsx`、`dashboard/src/routes/config/modelProvider/ProviderForm.tsx`、
 `dashboard/src/routes/config/model/components/TaskAssignmentBoard.tsx`；执行语义见 `src/config/model_configs.py` 和 `src/llm_models/utils_model.py`。
-
-### 历史模型请求超时入口（1.9.13）
-
-旧界面与单体配置位置见 [Dashboard 1.9.13 超时入口存档](docs/NEKO_HISTORY.md#timeout-dashboard-1913)。
 
 ## 本地验证与 CI
 
@@ -454,12 +435,14 @@ Life已退役且仓库改为私有，2026-10-28用户批准解除公共CI的私�
 
 ## 旧版本入口
 
-旧迁移步骤与验收归[1.3.16至1.3.19历史](docs/NEKO_HISTORY.md#release-1319)，不作为当前更新命令；下面仅兼容已有章节链接。
-
-### 1.3.18的必要配置副本迁移
-
-见[旧漂移配置拆分](docs/NEKO_HISTORY.md#1318配置副本迁移历史专用)；仅适用于匹配旧版本，不重复迁移当前配置。
-
-### 1.3.19配置与发布（已完成）
-
-见[当时配置与发布](docs/NEKO_HISTORY.md#1319配置与发布历史)；裁切默认值、人设及旧验收不覆盖当前选择。
+<a id="149-合并决定"></a>
+<a id="148-合并决定"></a>
+<a id="146-合并决定"></a>
+<a id="145-已授权的集成取舍"></a>
+<a id="11月10日已上线快照"></a>
+<a id="本次逐项集成决定"></a>
+<a id="历史增量发布范围2026-11-06已被顶部143状态接续"></a>
+<a id="历史模型请求超时入口1913"></a>
+<a id="1318的必要配置副本迁移"></a>
+<a id="1319配置与发布已完成"></a>
+旧章节统一收录在[维护历史索引](docs/NEKO_HISTORY.md#历史索引)。旧版迁移只适用于对应版本的配置副本；当前升级请从[发布与迁移边界](#发布与迁移边界)开始。

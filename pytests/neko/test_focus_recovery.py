@@ -134,7 +134,7 @@ async def test_late_batch_failure_does_not_commit_any_summary(recovery):
 @pytest.mark.parametrize("failure", ["parse", "timeout", "unexpected", "cancel"])
 async def test_action_judgment_failure_keeps_watermarks_and_waits_for_new_input(recovery, monkeypatch, failure):
     from src.llm_models.exceptions import LLMTaskTimeoutError
-    from src.maisaka.planner_action_judge import complete_missing_planner_action
+    from src.maisaka.planner_action_judge import JUDGE_TIMEOUT_SECONDS, complete_missing_planner_action
 
     group, _, trace, state = recovery
     monkeypatch.setattr(
@@ -143,7 +143,7 @@ async def test_action_judgment_failure_keeps_watermarks_and_waits_for_new_input(
     generate = AsyncMock(return_value=LLMResponseResult.from_portable_output(response="not json"))
     if failure != "parse":
         generate.side_effect = {
-            "timeout": LLMTaskTimeoutError("fast_model", "planner_action_judge", 10),
+            "timeout": LLMTaskTimeoutError("fast_model", "planner_action_judge", JUDGE_TIMEOUT_SECONDS),
             "unexpected": ValueError("invalid judge input"),
             "cancel": asyncio.CancelledError(),
         }[failure]
