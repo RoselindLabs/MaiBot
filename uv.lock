@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -874,7 +874,7 @@ wheels = [
 
 [[package]]
 name = "maibot"
-version = "1.4.10"
+version = "1.5.0"
 source = { editable = "." }
 dependencies = [
     { name = "ahocorasick-rs" },
@@ -955,8 +955,8 @@ requires-dist = [
     { name = "jieba", specifier = ">=0.42.1" },
     { name = "json-repair", specifier = ">=0.60.1,<0.61" },
     { name = "jsonschema", specifier = ">=4.26.0,<5" },
-    { name = "maibot-dashboard", specifier = "==1.10.10" },
-    { name = "maibot-plugin-sdk", specifier = ">=2.23.0" },
+    { name = "maibot-dashboard", specifier = "==1.10.12" },
+    { name = "maibot-plugin-sdk", specifier = ">=2.24.0" },
     { name = "maim-message", specifier = "==0.6.8" },
     { name = "mcp", specifier = ">=1.28.1,<2" },
     { name = "msgpack", specifier = ">=1.2.1" },
@@ -1003,24 +1003,24 @@ dev = [
 
 [[package]]
 name = "maibot-dashboard"
-version = "1.10.10"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/48/26/151be95c4ac9cb02d82689684773080062c7021c3c2f2067b2a49fcfca9e/maibot_dashboard-1.10.10.tar.gz", hash = "sha256:9a02fbc335539ca79e731afbcdc9e7a99988bd1ea5fcc27603cf4eba7a897cd3", size = 3350516, upload-time = "2026-12-07T14:12:18.389Z" }
+version = "1.10.12"
+source = { registry = "https://mirrors.aliyun.com/pypi/simple" }
+sdist = { url = "https://mirrors.aliyun.com/pypi/packages/21/d0/4b14c5b189f6d1f677e170cba44270c02d4ed09e233a6f6be972406dd71e/maibot_dashboard-1.10.12.tar.gz", hash = "sha256:34e0634a6eb71fe7e5cada0cb47db6481206c0bc604282fe393197d60866c129" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6b/e7/8fbc6cfcb1b07fffddf6fc0886b412ffd5080b3c745b0136135725ee9e99/maibot_dashboard-1.10.10-py3-none-any.whl", hash = "sha256:06d9db282c776b6b2ece48be6ad07a50ff7866d1a86e9b60376ecd0fc1ed8d9c", size = 3473943, upload-time = "2026-12-07T14:12:16.643Z" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/b8/a8/8d5a3499665f22e9ec5a533f277e23702c94a7e1bfa3c6ff1b1abee21ecf/maibot_dashboard-1.10.12-py3-none-any.whl", hash = "sha256:00a0424bade293e4cfc74aa1f8b1282188074d5acdaa19bac68c1331ecffcd8b" },
 ]
 
 [[package]]
 name = "maibot-plugin-sdk"
-version = "2.23.0"
+version = "2.24.0"
 source = { registry = "https://mirrors.aliyun.com/pypi/simple" }
 dependencies = [
     { name = "msgpack" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://mirrors.aliyun.com/pypi/packages/8c/0b/c2ade2ac8bf8ae826914ff13321075b003f43a8b16bd219315fb79b5300f/maibot_plugin_sdk-2.23.0.tar.gz", hash = "sha256:fc83c52cb281477b1f3c940e86a6e0dd50bb15f3af9d478cbbe7cb1b6504ff6c" }
+sdist = { url = "https://mirrors.aliyun.com/pypi/packages/d7/ac/fbe6674b3379505a71b948f9ce4155aebfe979aa32437400522ab7f15176/maibot_plugin_sdk-2.24.0.tar.gz", hash = "sha256:076ac2118f6b9496f39c93969530e2fdeec42dff66584716d85985417fde4882" }
 wheels = [
-    { url = "https://mirrors.aliyun.com/pypi/packages/06/a7/66cf31c2eee50ec6320285e2833ecc81850971545fde9373f30d1d608ad2/maibot_plugin_sdk-2.23.0-py3-none-any.whl", hash = "sha256:68c29e1986bebe94211d1e0e543ea36f6363b29f9976e51d4badc72e9b2de4a8" },
+    { url = "https://mirrors.aliyun.com/pypi/packages/08/b3/df1da22c1c1c427a90d0b4f32c65b137211dd8abc4031b6be81745fb9c59/maibot_plugin_sdk-2.24.0-py3-none-any.whl", hash = "sha256:912e09282938f1375f085f4957b07691c1bf7680019a8134e75e5455c9068ed4" },
 ]
 
 [[package]]

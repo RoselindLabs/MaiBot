@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, Callable, Coroutine, Dict, List, Literal, Set, Tuple, Type
+from typing import Any, Callable, ClassVar, Dict, List, Literal, Mapping, Set, Tuple, Type, TypeVar
 
 import asyncio
 import copy
@@ -13,7 +13,7 @@ from src.common.logger import get_logger
 from src.common.startup_diagnostics import diagnostic_stage
 from src.config.config import config_manager
 from src.config.model_configs import APIProvider, ModelInfo, validate_provider_for_request
-from src.plugin_runtime.provider_formats import ProviderFormats
+from src.llm_models.openai_compat import build_openai_compatible_client_config, normalize_openai_relative_endpoint
 from src.llm_models.payload_content.context_item import (
     ContextItem,
     ModelOutputItem,
@@ -26,8 +26,10 @@ from src.llm_models.payload_content.context_item import (
 from src.llm_models.payload_content.native_tool import NativeToolCallSummary
 from src.llm_models.payload_content.resp_format import RespFormat
 from src.llm_models.payload_content.tool_option import ToolCall, ToolOption
+from src.plugin_runtime.provider_formats import ProviderFormats
 
 logger = get_logger("model_client_registry")
+ClientT = TypeVar("ClientT", bound="BaseClient")
 
 
 @dataclass
@@ -65,6 +67,22 @@ class UsageRecord:
     # NEKO: N24 gemini-cache-usage — 原生 Gemini 的代理可能省略计数，允许客户端禁用未命中推断。
     prompt_cache_infer_miss: bool = True
     """同一模型曾上报缓存用量时，是否将后续缺字段视为未命中。"""
+
+    @classmethod
+    def from_tuple(cls, model_info: ModelInfo, usage: "UsageTuple") -> "UsageRecord":
+        """将 Provider 上报的 token 用量与实际请求的模型绑定。"""
+        return cls(
+            model_name=model_info.name,
+            provider_name=model_info.api_provider,
+            prompt_tokens=usage[0],
+            completion_tokens=usage[1],
+            total_tokens=usage[2],
+            prompt_cache_hit_tokens=usage[3] if len(usage) > 3 else 0,
+            prompt_cache_miss_tokens=usage[4] if len(usage) > 4 else 0,
+            prompt_cache_reported=bool(usage[5]) if len(usage) > 5 else False,
+            # NEKO: N24 gemini-cache-usage — 成功与失败尝试共用相同的缓存缺报策略。
+            prompt_cache_infer_miss=bool(usage[6]) if len(usage) > 6 else True,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,6 +166,9 @@ class APIResponse:
     """图片嵌入客户端计算的协议指纹；自动适配图片嵌入协议时填充，
     编排器据此透传给上层，其余场景保持 None 并沿用默认指纹算法。"""
 
+    truncation_reason: str | None = None
+    """正文被截断时保留结束原因，禁止将片段恢复成工具调用。"""
+
     @property
     def content(self) -> str | None:
         """只读派生模型可见正文。"""
@@ -229,17 +250,17 @@ class APIResponse:
 
 
 UsageTuple = Tuple[int, ...]
-"""统一的使用量元组，顺序为 `(prompt_tokens, completion_tokens, total_tokens, prompt_cache_hit_tokens, prompt_cache_miss_tokens, prompt_cache_reported)`。
+"""统一的使用量元组，顺序为 `(prompt_tokens, completion_tokens, total_tokens, prompt_cache_hit_tokens, prompt_cache_miss_tokens, prompt_cache_reported, prompt_cache_infer_miss)`。
  不区分缓存的客户端可缩短元组，末位是否存在由消费方按长度判断。"""
 
-StreamResponseHandler = Callable[
-    [Any, asyncio.Event | None],
-    Coroutine[Any, Any, Tuple["APIResponse", UsageTuple | None]],
-]
-"""统一的流式响应处理函数类型。"""
 
-ResponseParser = Callable[[Any], Tuple["APIResponse", UsageTuple | None]]
-"""统一的非流式响应解析函数类型。"""
+@dataclass(frozen=True, slots=True)
+class AttemptUsage:
+    """一次实际请求的计费用量，保留本次开始时间以匹配分时单价。"""
+
+    started_at: float
+    time_cost: float
+    usage: UsageRecord
 
 
 @dataclass(slots=True)
@@ -257,6 +278,18 @@ class RequestTraceContext:
     current_attempt_started_at: float = 0.0
     rate_limit_wait_seconds: float = 0.0
     generation_attempts: List[GenerationAttempt] = field(default_factory=list)
+    # 解析器只保留当前请求最后一次上报的累计值，流中断或解析失败时仍可计费。
+    reported_usage: UsageTuple | None = None
+    pending_usage: List[AttemptUsage] = field(default_factory=list)
+
+    def finish_attempt_usage(self, model_info: ModelInfo, usage: UsageRecord | None, wait_seconds: float) -> None:
+        """每次调用只结算一次，成功时直接复用适配器生成的用量记录。"""
+        reported, self.reported_usage = self.reported_usage, None
+        if usage is None and reported is not None:
+            usage = UsageRecord.from_tuple(model_info, reported)
+        if usage is not None:
+            elapsed = max(0.0, time.time() - self.current_attempt_started_at - wait_seconds)
+            self.pending_usage.append(AttemptUsage(self.current_attempt_started_at, elapsed, usage))
 
     def replace_attempt_status(self, attempt_number: int, status: str) -> None:
         """更新指定 Provider 尝试的后续调度状态。"""
@@ -279,8 +312,6 @@ class ResponseRequest:
     max_tokens: int | None = None
     temperature: float | None = None
     response_format: RespFormat | None = None
-    stream_response_handler: StreamResponseHandler | None = None
-    async_response_parser: ResponseParser | None = None
     interrupt_flag: asyncio.Event | None = None
     extra_params: Dict[str, Any] = field(default_factory=dict)
     trace_context: RequestTraceContext | None = None
@@ -304,8 +335,6 @@ class ResponseRequest:
             "max_tokens": self.max_tokens,
             "temperature": self.temperature,
             "response_format": self.response_format,
-            "stream_response_handler": self.stream_response_handler,
-            "async_response_parser": self.async_response_parser,
             "interrupt_flag": self.interrupt_flag,
             "extra_params": dict(self.extra_params),
             "trace_context": self.trace_context,
@@ -315,12 +344,10 @@ class ResponseRequest:
         return ResponseRequest(**payload)
 
     def detached_snapshot(self) -> "ResponseRequest":
-        """冻结输入和模型设置，解除中断、回调及诊断上下文的生命周期。"""
+        """冻结输入和模型设置，解除中断与诊断上下文的生命周期。"""
         snapshot = copy.deepcopy(
             self.copy_with(
                 context_items=[],
-                stream_response_handler=None,
-                async_response_parser=None,
                 interrupt_flag=None,
                 trace_context=None,
             )
@@ -373,15 +400,71 @@ class SpeechAudio:
     media_type: str
 
 
+@dataclass(frozen=True, slots=True)
+class ModelListHttpRequest:
+    """获取模型列表所需的 HTTP 请求描述。"""
+
+    url: str
+    headers: Dict[str, str] = field(default_factory=dict)
+    params: Dict[str, Any] = field(default_factory=dict)
+
+
 class BaseClient(ABC):
     """
     基础客户端
     """
 
     api_provider: APIProvider
+    requires_base_url: ClassVar[bool] = True
+    supports_reasoning_continuation: ClassVar[bool] = False
 
-    async def synthesize_speech(self, model: str, text: str, voice_id: str | None) -> SpeechAudio:
+    async def synthesize_speech(
+        self,
+        model: str,
+        text: str,
+        voice_id: str | None,
+        *,
+        extra_params: Mapping[str, Any] | None = None,
+    ) -> SpeechAudio:
         raise ValueError(f"客户端类型 {self.api_provider.client_type} 未实现语音合成")
+
+    @classmethod
+    def build_model_list_request(
+        cls,
+        api_provider: APIProvider,
+        endpoint: str = "/models",
+    ) -> ModelListHttpRequest:
+        """构造 OpenAI 兼容模型列表探测 HTTP 请求；特殊协议由子类覆写。"""
+        normalized_endpoint = normalize_openai_relative_endpoint(endpoint, param_name="endpoint")
+        client_config = build_openai_compatible_client_config(api_provider)
+        headers = dict(client_config.default_headers)
+        params: Dict[str, Any] = dict(client_config.default_query)
+        # httpx 不像 OpenAI SDK 自动注入默认 Bearer 认证头。
+        if client_config.api_key and not any(key.lower() == "authorization" for key in headers):
+            headers["Authorization"] = f"Bearer {client_config.api_key}"
+        return ModelListHttpRequest(
+            url=f"{client_config.base_url}{normalized_endpoint}",
+            headers=headers,
+            params=params,
+        )
+
+    @classmethod
+    def parse_model_list_response(cls, data: Any) -> List[Dict[str, str]]:
+        """解析模型列表响应 JSON；默认按 OpenAI `{data: [...]}` 格式解析。"""
+        if not isinstance(data, Mapping):
+            return []
+        raw_models = data.get("data")
+        if not isinstance(raw_models, list):
+            return []
+        return [
+            {
+                "id": str(model["id"]),
+                "name": str(model.get("name") or model.get("display_name") or model["id"]),
+                "owned_by": str(model.get("owned_by") or ""),
+            }
+            for model in raw_models
+            if isinstance(model, Mapping) and "id" in model
+        ]
 
     def __init__(self, api_provider: APIProvider) -> None:
         """初始化基础客户端。
@@ -498,9 +581,6 @@ class ClientRegistry:
         """事件循环 -> (APIProvider.name -> BaseClient)。循环被回收后条目自动消失。"""
         self._sync_client_cache: Dict[str, BaseClient] = {}
         """没有运行中事件循环时创建的客户端，按 APIProvider.name 复用。"""
-        self._loop_close_finalizers: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, Any] = (
-            weakref.WeakKeyDictionary()
-        )
         self._owner_client_types: Dict[str, Set[str]] = {}
         """插件 ID -> 该插件拥有的 client_type 集合。"""
         self._cache_generation = 0
@@ -509,24 +589,24 @@ class ClientRegistry:
         ] = {}
         config_manager.register_reload_callback(self.clear_client_instance_cache)
 
-    def register_client_class(self, client_type: str) -> Callable[[Type[BaseClient]], Type[BaseClient]]:
+    def register_client_class(self, client_type: str) -> Callable[[Type[ClientT]], Type[ClientT]]:
         """注册主程序内置 API 客户端类。
 
         Args:
             client_type: 客户端类型标识。
 
         Returns:
-            Callable[[Type[BaseClient]], Type[BaseClient]]: 装饰器函数。
+            Callable[[Type[ClientT]], Type[ClientT]]: 装饰器函数。
         """
 
-        def decorator(cls: Type[BaseClient]) -> Type[BaseClient]:
+        def decorator(cls: Type[ClientT]) -> Type[ClientT]:
             """将内置客户端类注册到全局客户端注册表。
 
             Args:
                 cls: 待注册的客户端类。
 
             Returns:
-                Type[BaseClient]: 原始客户端类。
+                Type[ClientT]: 原始客户端类。
             """
             if not issubclass(cls, BaseClient):
                 raise TypeError(f"{cls.__name__} is not a subclass of BaseClient")
@@ -699,40 +779,7 @@ class ClientRegistry:
         if bucket is None:
             bucket = {}
             self.client_instance_cache[loop] = bucket
-            self._ensure_loop_close_finalizer(loop, bucket)
         bucket[provider_name] = client
-
-    def _ensure_loop_close_finalizer(
-        self,
-        loop: asyncio.AbstractEventLoop,
-        bucket: Dict[str, BaseClient],
-    ) -> None:
-        if loop in self._loop_close_finalizers:
-            return
-        loop_ref = weakref.ref(loop)
-
-        def _close_cached_clients(
-            loop_ref: weakref.ReferenceType[asyncio.AbstractEventLoop] = loop_ref,
-            bucket: Dict[str, BaseClient] = bucket,
-        ) -> None:
-            live_loop = loop_ref()
-            clients = list(bucket.values())
-            bucket.clear()
-            if live_loop is None:
-                return
-            running = live_loop.is_running()
-            closed = live_loop.is_closed()
-            if not running or closed:
-                return
-            for client in clients:
-                live_loop.call_soon_threadsafe(live_loop.create_task, client.aclose())
-
-        self._loop_close_finalizers[loop] = weakref.finalize(loop, _close_cached_clients)
-
-    def _detach_loop_finalizer(self, loop: asyncio.AbstractEventLoop) -> None:
-        finalizer = self._loop_close_finalizers.pop(loop, None)
-        if finalizer is not None:
-            finalizer.detach()
 
     def _schedule_client_aclose(self, loop: asyncio.AbstractEventLoop | None, client: BaseClient) -> None:
         """只在循环仍在运行且未关闭时调度 aclose，避免 Event loop is closed。"""
@@ -761,7 +808,6 @@ class ClientRegistry:
             if not bucket:
                 empty_loops.append(loop)
         for loop in empty_loops:
-            self._detach_loop_finalizer(loop)
             self.client_instance_cache.pop(loop, None)
         stale_sync_names = [
             provider_name
@@ -793,6 +839,28 @@ class ClientRegistry:
             lambda client: client.api_provider.client_type == normalized_client_type
         )
         self._release_cached_clients(removed)
+
+    def get_client_class(self, client_type: str) -> Type[BaseClient]:
+        """解析并返回指定 `client_type` 对应的 `BaseClient` 类（必要时同步加载内置模块）。"""
+        from . import ensure_client_type_loaded
+
+        normalized_client_type = self._normalize_client_type(client_type)
+        ensure_client_type_loaded(normalized_client_type)
+        registration = self.client_registry.get(normalized_client_type)
+        if registration is None:
+            raise KeyError(f"'{normalized_client_type}' 类型的 Client 未注册")
+        if isinstance(registration.factory, type) and issubclass(registration.factory, BaseClient):
+            return registration.factory
+        return BaseClient
+
+    async def resolve_client_class_async(self, client_type: str) -> Type[BaseClient]:
+        """异步解析 `client_type` 对应的 `BaseClient` 类；未加载的内置 SDK 交给工作线程导入。"""
+        from . import ensure_client_type_loaded, is_client_type_loaded
+
+        normalized_client_type = self._normalize_client_type(client_type)
+        if not is_client_type_loaded(normalized_client_type):
+            await asyncio.to_thread(ensure_client_type_loaded, normalized_client_type)
+        return self.get_client_class(normalized_client_type)
 
     def get_client_class_instance(self, api_provider: APIProvider, force_new: bool = False) -> BaseClient:
         """获取注册的 API 客户端实例。
@@ -894,3 +962,20 @@ class ClientRegistry:
 
 
 client_registry = ClientRegistry()
+
+
+def client_type_requires_base_url(client_type: str) -> bool:
+    """按已注册客户端类或内置能力表判断该类型是否要求配置 `base_url`（不阻塞导入 SDK）。"""
+    from . import builtin_client_requires_base_url
+
+    normalized_client_type = str(client_type or "").strip()
+    if not normalized_client_type:
+        return True
+    registration = client_registry.client_registry.get(normalized_client_type)
+    if (
+        registration is not None
+        and isinstance(registration.factory, type)
+        and issubclass(registration.factory, BaseClient)
+    ):
+        return registration.factory.requires_base_url
+    return builtin_client_requires_base_url(normalized_client_type)

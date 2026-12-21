@@ -1,17 +1,4 @@
-# ruff: noqa: B025
-
-from collections.abc import AsyncGenerator
-from contextlib import aclosing
-from pathlib import Path
-from typing import Any, AsyncIterator, Callable, Coroutine, Dict, List, Optional, Tuple, cast
-
-import asyncio
-import base64
-import binascii
-import inspect
-import io
-import json
-import uuid
+from typing import Any, AsyncIterator, ClassVar, Dict, List, Mapping, Optional, Tuple, cast
 
 from google import genai
 from google.genai.errors import (
@@ -35,7 +22,6 @@ from google.genai.types import (
     FunctionResponse,
     GenerateContentConfig,
     GenerateContentResponse,
-    GenerateContentResponseUsageMetadata,
     GoogleSearch,
     HarmBlockThreshold,
     HarmCategory,
@@ -47,10 +33,18 @@ from google.genai.types import (
     ToolConfig,
 )
 
-from src.common.logger import get_logger
+import asyncio
+import base64
+import binascii
+import httpx
+import inspect
+import io
+import json
+import uuid
+
 from src.common.http_client import get_shared_ssl_context
-from src.config.model_configs import APIProvider, ModelInfo
-from src.llm_models.request_privacy import request_snapshots_suppressed
+from src.common.logger import get_logger
+from src.config.model_configs import APIProvider
 from src.llm_models.exceptions import (
     ContentBlockedError,
     EmptyResponseException,
@@ -59,6 +53,7 @@ from src.llm_models.exceptions import (
     RespNotOkException,
     RespParseException,
 )
+from src.llm_models.openai_compat import normalize_openai_base_url, normalize_openai_relative_endpoint
 from src.llm_models.payload_content.context_item import (
     AssistantMessageItem,
     ContextImagePart,
@@ -81,38 +76,20 @@ from src.llm_models.payload_content.tool_option import ToolCall, ToolOption
 
 from .adapter_base import (
     AdapterClient,
-    ProviderResponseParser,
-    ProviderStreamResponseHandler,
     await_task_with_interrupt,
 )
 from .base_client import (
     APIResponse,
     AudioTranscriptionRequest,
     EmbeddingRequest,
+    ModelListHttpRequest,
+    RequestTraceContext,
     ResponseRequest,
-    UsageRecord,
     UsageTuple,
     client_registry,
 )
-from ..request_snapshot import (
-    attach_request_snapshot,
-    has_request_snapshot,
-    save_failed_request_snapshot,
-    serialize_audio_request_snapshot,
-    serialize_embedding_request_snapshot,
-    serialize_response_request_snapshot,
-)
 
 logger = get_logger("Gemini客户端")
-
-GeminiStreamResponseHandler = Callable[
-    [AsyncIterator[GenerateContentResponse], asyncio.Event | None],
-    Coroutine[Any, Any, Tuple[APIResponse, Optional[UsageTuple]]],
-]
-"""Gemini 流式响应处理函数类型。"""
-
-GeminiResponseParser = Callable[[GenerateContentResponse], Tuple[APIResponse, Optional[UsageTuple]]]
-"""Gemini 非流式响应解析函数类型。"""
 
 THINKING_BUDGET_LIMITS: Dict[str, Dict[str, int | bool]] = {
     "gemini-2.5-flash": {"min": 1, "max": 24576, "can_disable": True},
@@ -163,32 +140,9 @@ GEMINI_FALLBACK_THOUGHT_SIGNATURE = b"skip_thought_signature_validator"
 # NEKO: N08 gemini-fallback — 只识别明确结构化拦截，流式已输出边界禁止混合备用。
 def _raise_if_prohibited_content(response: GenerateContentResponse) -> None:
     """仅识别明确的结构化输入拦截，不按正文或其它结束原因猜测。"""
-    feedback = response.prompt_feedback
+    feedback = getattr(response, "prompt_feedback", None)
     if feedback is not None and feedback.block_reason == "PROHIBITED_CONTENT":
         raise ContentBlockedError(response)
-
-
-# NEKO: N08 gemini-fallback — 首块前检查拦截，已交出任何块后禁止混合备用并关闭流。
-async def _check_stream_content_blocks(
-    response_stream: AsyncIterator[GenerateContentResponse],
-    interrupt_flag: asyncio.Event | None,
-) -> AsyncIterator[GenerateContentResponse]:
-    """在交给默认或自定义解析器前检查每块，保留首块的拦截证据。"""
-    stream_started = False
-    try:
-        async for chunk in response_stream:
-            if interrupt_flag and interrupt_flag.is_set():
-                raise ReqAbortException("请求被外部信号中断")
-            try:
-                _raise_if_prohibited_content(chunk)
-            except ContentBlockedError as exc:
-                exc.stream_started = stream_started
-                raise
-            stream_started = True
-            yield chunk
-    finally:
-        if isinstance(response_stream, AsyncGenerator):
-            await response_stream.aclose()
 
 
 def _normalize_image_mime_type(image_format: str) -> str:
@@ -452,19 +406,37 @@ def _build_tools(tool_options: List[ToolOption]) -> List[Tool]:
     return [Tool(function_declarations=function_declarations)] if function_declarations else []
 
 
-# NEKO: N24 gemini-cache-usage — 原生缓存计数只采用上游明报的有效值，区分零与缺失。
-def _extract_usage_record(usage_metadata: Optional[GenerateContentResponseUsageMetadata]) -> Optional[UsageTuple]:
-    """从 Gemini 用量元数据提取输入、输出及缓存计数。"""
-    if usage_metadata is None:
+# NEKO: N24 gemini-cache-usage — 只累计明报字段，零命中和缺报分别入账，失败尝试也保留已报用量。
+def _extract_usage_record(
+    response: GenerateContentResponse,
+    trace_context: RequestTraceContext | None = None,
+    counts: Dict[str, int] | None = None,
+) -> Optional[UsageTuple]:
+    """流式响应逐字段保留最后一次有效上报，非流式仅使用本次响应。"""
+    metadata = getattr(response, "usage_metadata", None)
+    if metadata is None:
         return None
-    prompt_tokens = usage_metadata.prompt_token_count or 0
-    completion_tokens = (usage_metadata.candidates_token_count or 0) + (usage_metadata.thoughts_token_count or 0)
-    total_tokens = usage_metadata.total_token_count or 0
-    cached_tokens = usage_metadata.cached_content_token_count
-    if cached_tokens is None or not 0 <= cached_tokens <= prompt_tokens:
-        return prompt_tokens, completion_tokens, total_tokens, 0, 0, False
+    if counts is None:
+        counts = {}
+    for field in (
+        "prompt_token_count", "candidates_token_count", "thoughts_token_count",
+        "total_token_count", "cached_content_token_count",
+    ):
+        value = getattr(metadata, field, None)
+        if value is not None:
+            counts[field] = value
+    prompt = counts.get("prompt_token_count", 0)
+    completion = counts.get("candidates_token_count", 0) + counts.get("thoughts_token_count", 0)
+    total = counts.get("total_token_count", 0)
+    cached = counts.get("cached_content_token_count")
     # prompt_token_count 已包含缓存命中的部分。
-    return prompt_tokens, completion_tokens, total_tokens, cached_tokens, prompt_tokens - cached_tokens, True
+    if cached is None or not 0 <= cached <= prompt:
+        usage = (prompt, completion, total, 0, 0, False, False)
+    else:
+        usage = (prompt, completion, total, cached, prompt - cached, True, False)
+    if trace_context is not None:
+        trace_context.reported_usage = usage
+    return usage
 
 
 def _extract_finish_reason(response: GenerateContentResponse | None) -> str | None:
@@ -484,16 +456,16 @@ def _extract_finish_reason(response: GenerateContentResponse | None) -> str | No
     for candidate in candidates:
         finish_reason = getattr(candidate, "finish_reason", None) or getattr(candidate, "finishReason", None)
         if finish_reason:
-            return str(finish_reason)
+            return str(finish_reason).rsplit(".", 1)[-1]
     return None
 
 
-def _warn_if_max_tokens_truncated(
+def _check_tool_completion(
     response: GenerateContentResponse | None,
     content: str | None,
     tool_calls: List[ToolCall] | None,
-) -> None:
-    """在 Gemini 因 token 限制截断时输出警告。
+) -> str | None:
+    """只允许正常结束的 Gemini 响应产生工具调用，普通正文仍可展示。
 
     Args:
         response: Gemini 响应对象。
@@ -501,15 +473,20 @@ def _warn_if_max_tokens_truncated(
         tool_calls: 已解析的工具调用列表。
     """
     finish_reason = _extract_finish_reason(response)
-    if finish_reason is None or "MAX_TOKENS" not in finish_reason:
-        return
-    has_visible_output = bool((content and content.strip()) or tool_calls)
-    if has_visible_output:
+    if finish_reason == "STOP":
+        return None
+    reason = f"Gemini 工具调用未完整结束，finish_reason={finish_reason}"
+    if tool_calls:
+        raise RespParseException(response, reason)
+    if finish_reason != "MAX_TOKENS":
+        return reason
+    if content and content.strip():
         logger.warning(
             "Gemini 响应因达到 max_tokens 限制被部分截断，可能影响回复完整性，建议调整模型 max_tokens 配置。"
         )
-        return
-    logger.warning("Gemini 响应因达到 max_tokens 限制被截断，且未返回可见输出，请检查模型 max_tokens 配置。")
+    else:
+        logger.warning("Gemini 响应因达到 max_tokens 限制被截断，且未返回可见输出，请检查模型 max_tokens 配置。")
+    return reason
 
 
 def _collect_function_calls(response: GenerateContentResponse) -> List[ToolCall]:
@@ -627,7 +604,7 @@ def _build_stream_api_response(
     content_buffer.close()
     reasoning_buffer.close()
 
-    _warn_if_max_tokens_truncated(last_response, content or None, tool_calls_buffer or None)
+    truncation_reason = _check_tool_completion(last_response, content or None, tool_calls_buffer or None)
     if not content and not tool_calls_buffer and not reasoning_content:
         raise EmptyResponseException(last_response)
     context_tool_calls = [
@@ -647,6 +624,7 @@ def _build_stream_api_response(
             logical_turn_id=logical_turn_id,
         ),
         raw_data=last_response,
+        truncation_reason=truncation_reason,
     )
 
 
@@ -655,6 +633,7 @@ async def _default_stream_response_handler(
     interrupt_flag: asyncio.Event | None,
     *,
     logical_turn_id: str,
+    trace_context: RequestTraceContext | None = None,
 ) -> Tuple[APIResponse, Optional[UsageTuple]]:
     """处理 Gemini 流式响应。
 
@@ -668,24 +647,27 @@ async def _default_stream_response_handler(
     content_buffer = io.StringIO()
     reasoning_buffer = io.StringIO()
     tool_calls_buffer: List[ToolCall] = []
-    usage_metadata: Optional[GenerateContentResponseUsageMetadata] = None
+    usage_record: Optional[UsageTuple] = None
+    counts: Dict[str, int] = {}
+    stream_started = False
     last_response: GenerateContentResponse | None = None
 
     try:
         async for chunk in response_stream:
-            last_response = chunk
+            # 末帧可能只含 usage，保留带有结束原因的候选帧。
+            if last_response is None or _get_candidates(chunk):
+                last_response = chunk
+            usage_record = _extract_usage_record(chunk, trace_context, counts) or usage_record
             if interrupt_flag and interrupt_flag.is_set():
                 raise ReqAbortException("请求被外部信号中断")
+            # NEKO: N08 gemini-fallback — 中断优先；任何已处理块（含元数据）都阻止跨模型混流。
+            try:
+                _raise_if_prohibited_content(chunk)
+            except ContentBlockedError as exc:
+                exc.stream_started = stream_started
+                raise
+            stream_started = True
             _process_stream_chunk(chunk, content_buffer, reasoning_buffer, tool_calls_buffer)
-            # NEKO: N24 gemini-cache-usage — 按字段保留最后一个已上报的累计计数，末帧缺项不覆盖。
-            chunk_usage = chunk.usage_metadata
-            if chunk_usage is not None:
-                if usage_metadata is None:
-                    usage_metadata = chunk_usage
-                else:
-                    usage_metadata = usage_metadata.model_copy(
-                        update={field: value for field, value in chunk_usage if value is not None},
-                    )
         return (
             _build_stream_api_response(
                 content_buffer,
@@ -694,7 +676,7 @@ async def _default_stream_response_handler(
                 last_response,
                 logical_turn_id,
             ),
-            _extract_usage_record(usage_metadata),
+            usage_record,
         )
     except Exception:
         if not content_buffer.closed:
@@ -743,6 +725,8 @@ def _default_normal_response_parser(
     response: GenerateContentResponse,
     *,
     logical_turn_id: str,
+    trace_context: RequestTraceContext | None = None,
+    check_content_block: bool = False,
 ) -> Tuple[APIResponse, Optional[UsageTuple]]:
     """解析 Gemini 非流式响应。
 
@@ -755,11 +739,16 @@ def _default_normal_response_parser(
     Raises:
         EmptyResponseException: 响应中既无正文也无工具调用且无思考内容时抛出。
     """
+    usage_record = _extract_usage_record(response, trace_context)
+    # NEKO: N08 gemini-fallback — 仅生成请求启用定向备用，转录保留原调度。
+    if check_content_block:
+        _raise_if_prohibited_content(response)
     # NEKO: N08 gemini-fallback — 非流式仅消费首候选的正文、思考和工具，保原计费统计。
     # candidates 是备选答案，不是连续分片；与 SDK response.text 一致只消费第一项。
     # 同步限定正文、思考和工具，避免不同候选的工具被一并执行；原响应留给诊断。
     candidates = _get_candidates(response)
     selected = response.model_copy(update={"candidates": candidates[:1]}) if len(candidates) > 1 else response
+
     visible_parts: List[str] = []
     reasoning_parts: List[str] = []
 
@@ -779,8 +768,7 @@ def _default_normal_response_parser(
     reasoning_content = "".join(reasoning_parts).strip()
     tool_calls = _collect_function_calls(selected)
 
-    usage_record = _extract_usage_record(response.usage_metadata)
-    _warn_if_max_tokens_truncated(selected, content, tool_calls or None)
+    truncation_reason = _check_tool_completion(selected, content, tool_calls or None)
     if not content and not tool_calls and not reasoning_content:
         raise EmptyResponseException(response, "响应中既无文本内容也无工具调用")
     context_tool_calls = [
@@ -801,6 +789,7 @@ def _default_normal_response_parser(
                 logical_turn_id=logical_turn_id,
             ),
             raw_data=response,
+            truncation_reason=truncation_reason,
         ),
         usage_record,
     )
@@ -873,9 +862,10 @@ def _build_embed_content_config(extra_params: Dict[str, Any]) -> EmbedContentCon
 
 
 @client_registry.register_client_class("gemini")
-class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], GenerateContentResponse]):
+class GeminiClient(AdapterClient):
     """Gemini 官方 SDK 客户端适配器。"""
 
+    requires_base_url: ClassVar[bool] = False
     client: genai.Client
 
     def __init__(self, api_provider: APIProvider) -> None:
@@ -890,84 +880,58 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
             http_options=_build_http_options(api_provider),
         )
 
-    # NEKO: N24 gemini-cache-usage — 即使同一模型曾命中，当前原生回包缺字段也按未知入账。
-    @staticmethod
-    def _build_usage_record(model_info: ModelInfo, usage_record: UsageTuple) -> UsageRecord:
-        usage = AdapterClient._build_usage_record(model_info, usage_record)
-        usage.prompt_cache_infer_miss = False
-        return usage
-
     async def aclose(self) -> None:
         """关闭 Gemini 同步客户端与异步传输。"""
         self.client.close()
         await self.client.aio.aclose()
 
-    def _save_failed_snapshot(
-        self,
-        serializer: Callable[[Any], Dict[str, Any]],
-        request: ResponseRequest | EmbeddingRequest | AudioTranscriptionRequest,
-        error: Exception,
-        model_info: ModelInfo,
-        operation: str,
-        provider_request: Dict[str, Any],
-    ) -> Path | None:
-        """在工作线程内序列化失败快照。"""
-        # NEKO: N07 gemini-diagnostics — keep private requests out of snapshot serialization and diagnostics.
-        if request_snapshots_suppressed():
-            return None
-        return save_failed_request_snapshot(
-            api_provider=self.api_provider,
-            client_type="gemini",
-            error=error,
-            internal_request=serializer(request),
-            model_info=model_info,
-            operation=operation,
-            provider_request=provider_request,
-            trace_context=request.trace_context,
-        )
-
     @staticmethod
-    def clamp_thinking_budget(extra_params: Dict[str, Any] | None, model_id: str) -> int:
-        """将思考预算裁剪到模型允许的范围内。
+    def clamp_thinking_budget(extra_params: Mapping[str, Any] | None, model_id: str) -> int:
+        """将思考预算裁剪到已知模型允许的范围内；未收录的新模型直接透传用户值。
 
         Args:
             extra_params: 请求额外参数。
             model_id: 当前模型标识。
 
         Returns:
-            int: 裁剪后的思考预算值。
+            int: 裁剪或透传后的思考预算值。
         """
         thinking_budget = THINKING_BUDGET_AUTO
-        if extra_params and "thinking_budget" in extra_params:
-            try:
-                thinking_budget = int(extra_params["thinking_budget"])
-            except (TypeError, ValueError):
-                logger.warning(f"无效的 thinking_budget={extra_params['thinking_budget']}，已回退为自动模式")
-
-        limits: Dict[str, int | bool] | None = None
-        if model_id in THINKING_BUDGET_LIMITS:
-            limits = THINKING_BUDGET_LIMITS[model_id]
-        else:
-            for candidate_prefix in sorted(THINKING_BUDGET_LIMITS.keys(), key=len, reverse=True):
-                if model_id == candidate_prefix or model_id.startswith(f"{candidate_prefix}-"):
-                    limits = THINKING_BUDGET_LIMITS[candidate_prefix]
-                    break
+        if extra_params and extra_params.get("thinking_budget") is not None:
+            raw_budget = extra_params["thinking_budget"]
+            if isinstance(raw_budget, bool):
+                logger.warning(f"无效的 thinking_budget={raw_budget}，已回退为自动模式")
+            else:
+                try:
+                    parsed_budget = int(raw_budget)
+                except (TypeError, ValueError):
+                    logger.warning(f"无效的 thinking_budget={raw_budget}，已回退为自动模式")
+                else:
+                    if parsed_budget < THINKING_BUDGET_AUTO:
+                        logger.warning(f"无效的 thinking_budget={raw_budget}，已回退为自动模式")
+                    else:
+                        thinking_budget = parsed_budget
 
         if thinking_budget == THINKING_BUDGET_AUTO:
             return THINKING_BUDGET_AUTO
 
-        if thinking_budget == THINKING_BUDGET_DISABLED:
-            if limits and bool(limits.get("can_disable", False)):
-                return THINKING_BUDGET_DISABLED
-            if limits:
-                minimum_value = int(limits["min"])
-                logger.warning(f"模型 {model_id} 不支持禁用思考预算，已回退为最小值 {minimum_value}")
-                return minimum_value
-            return THINKING_BUDGET_AUTO
+        normalized_model_id = model_id.strip().removeprefix("models/")
+        limits: Dict[str, int | bool] | None = THINKING_BUDGET_LIMITS.get(normalized_model_id)
+        if limits is None:
+            for candidate_prefix in sorted(THINKING_BUDGET_LIMITS.keys(), key=len, reverse=True):
+                if normalized_model_id == candidate_prefix or normalized_model_id.startswith(f"{candidate_prefix}-"):
+                    limits = THINKING_BUDGET_LIMITS[candidate_prefix]
+                    break
 
         if limits is None:
-            logger.warning(f"模型 {model_id} 未配置思考预算范围，已回退为自动模式")
-            return THINKING_BUDGET_AUTO
+            return thinking_budget
+
+        if thinking_budget == THINKING_BUDGET_DISABLED:
+            if bool(limits.get("can_disable", False)):
+                return THINKING_BUDGET_DISABLED
+            minimum_value = int(limits["min"])
+            logger.warning(f"模型 {model_id} 不支持禁用思考预算，已回退为最小值 {minimum_value}")
+            return minimum_value
 
         minimum_value = int(limits["min"])
         maximum_value = int(limits["max"])
@@ -978,6 +942,51 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
             logger.warning(f"模型 {model_id} 的 thinking_budget={thinking_budget} 过大，已调整为 {maximum_value}")
             return maximum_value
         return thinking_budget
+
+    @classmethod
+    def build_model_list_request(
+        cls,
+        api_provider: APIProvider,
+        endpoint: str = "/models",
+    ) -> ModelListHttpRequest:
+        """构造 Gemini 模型列表查询请求（通过查询参数 `key` 鉴权）。"""
+        normalized_endpoint = normalize_openai_relative_endpoint(endpoint, param_name="endpoint")
+        normalized_base_url = normalize_openai_base_url(api_provider.base_url)
+        headers = dict(api_provider.default_headers)
+        params: Dict[str, Any] = dict(api_provider.default_query)
+        if api_provider.api_key:
+            params["key"] = api_provider.api_key
+        return ModelListHttpRequest(
+            url=f"{normalized_base_url}{normalized_endpoint}",
+            headers=headers,
+            params=params,
+        )
+
+    @classmethod
+    def parse_model_list_response(cls, data: Any) -> List[Dict[str, str]]:
+        """解析 Gemini `/models` 响应并去除 `models/` 前缀。"""
+        if not isinstance(data, Mapping):
+            return []
+        raw_models = data.get("models")
+        if not isinstance(raw_models, list):
+            return []
+        models: List[Dict[str, str]] = []
+        for model in raw_models:
+            if not isinstance(model, Mapping) or "name" not in model:
+                continue
+            raw_name = model.get("name")
+            if not isinstance(raw_name, str) or not raw_name:
+                continue
+            model_id = raw_name.removeprefix("models/")
+            display_name = model.get("displayName")
+            models.append(
+                {
+                    "id": model_id,
+                    "name": str(display_name) if display_name else model_id,
+                    "owned_by": "google",
+                }
+            )
+        return models
 
     @staticmethod
     def _resolve_model_identifier(model_identifier: str, extra_params: Dict[str, Any]) -> Tuple[str, bool]:
@@ -1072,77 +1081,19 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
 
         return GenerateContentConfig(**config_payload)
 
-    def _build_default_stream_response_handler(
-        self,
-        request: ResponseRequest,
-    ) -> ProviderStreamResponseHandler[AsyncIterator[GenerateContentResponse]]:
-        """构建 Gemini 默认流式响应处理器。
-
-        Args:
-            request: 统一响应请求对象。
-
-        Returns:
-            ProviderStreamResponseHandler[AsyncIterator[GenerateContentResponse]]: 默认流式处理器。
-        """
-        async def default_stream_handler(
-            response_stream: AsyncIterator[GenerateContentResponse],
-            interrupt_flag: asyncio.Event | None,
-        ) -> Tuple[APIResponse, Optional[UsageTuple]]:
-            return await _default_stream_response_handler(
-                response_stream,
-                interrupt_flag,
-                logical_turn_id=request.logical_turn_id,
-            )
-
-        return default_stream_handler
-
-    def _build_default_response_parser(
-        self,
-        request: ResponseRequest,
-    ) -> ProviderResponseParser[GenerateContentResponse]:
-        """构建 Gemini 默认非流式响应解析器。
-
-        Args:
-            request: 统一响应请求对象。
-
-        Returns:
-            ProviderResponseParser[GenerateContentResponse]: 默认非流式解析器。
-        """
-        def default_response_parser(
-            response: GenerateContentResponse,
-        ) -> Tuple[APIResponse, Optional[UsageTuple]]:
-            return _default_normal_response_parser(
-                response,
-                logical_turn_id=request.logical_turn_id,
-            )
-
-        return default_response_parser
-
     async def _execute_response_request(
         self,
         request: ResponseRequest,
-        stream_response_handler: ProviderStreamResponseHandler[AsyncIterator[GenerateContentResponse]],
-        response_parser: ProviderResponseParser[GenerateContentResponse],
     ) -> Tuple[APIResponse, UsageTuple | None]:
         """执行 Gemini 的文本/多模态响应请求。
 
         Args:
             request: 统一响应请求对象。
-            stream_response_handler: 流式响应处理器。
-            response_parser: 非流式响应解析器。
 
         Returns:
             Tuple[APIResponse, UsageTuple | None]: 统一响应对象与可选使用量信息。
         """
         model_info = request.model_info
-        snapshot_provider_request = {
-            "base_url": self.api_provider.base_url,
-            "endpoint": "/models/{model}:generateContent",
-            "method": "POST",
-            "operation": "models.generate_content",
-            "request_kwargs": {},
-        }
-
         try:
             contents, system_instruction = _convert_messages(request.context_items)
             model_identifier, enable_google_search = self._resolve_model_identifier(
@@ -1163,13 +1114,6 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
                 generation_config.tool_config = ToolConfig(
                     function_calling_config=FunctionCallingConfig(mode=FunctionCallingConfigMode.NONE)
                 )
-            snapshot_provider_request["request_kwargs"] = {
-                "config": generation_config,
-                "contents": contents,
-                "enable_google_search": enable_google_search,
-                "model": model_identifier,
-                "system_instruction": system_instruction,
-            }
             if model_info.force_stream_mode:
                 stream_task: asyncio.Task[AsyncIterator[GenerateContentResponse]] = asyncio.create_task(
                     self.client.aio.models.generate_content_stream(
@@ -1182,11 +1126,12 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
                     AsyncIterator[GenerateContentResponse],
                     await await_task_with_interrupt(stream_task, request.interrupt_flag),
                 )
-                async with aclosing(
-                    # NEKO: N08 gemini-fallback — 默认/自定义流解析共用拦截检查及关闭边界。
-                    _check_stream_content_blocks(raw_response_stream, request.interrupt_flag)
-                ) as checked_stream:
-                    response, usage_record = await stream_response_handler(checked_stream, request.interrupt_flag)
+                response, usage_record = await _default_stream_response_handler(
+                    raw_response_stream,
+                    request.interrupt_flag,
+                    logical_turn_id=request.logical_turn_id,
+                    trace_context=request.trace_context,
+                )
             else:
                 completion_task: asyncio.Task[GenerateContentResponse] = asyncio.create_task(
                     self.client.aio.models.generate_content(
@@ -1199,9 +1144,13 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
                     GenerateContentResponse,
                     await await_task_with_interrupt(completion_task, request.interrupt_flag),
                 )
-                # NEKO: N08 gemini-fallback — 非流式也在解析前识别明确拦截，不按正文猜测。
-                _raise_if_prohibited_content(raw_response)
-                response, usage_record = response_parser(raw_response)
+                response, usage_record = _default_normal_response_parser(
+                    raw_response,
+                    logical_turn_id=request.logical_turn_id,
+                    trace_context=request.trace_context,
+                    check_content_block=True,
+                )
+                # NEKO: N08 gemini-fallback — 回复结构诊断只记录有界元数据。
                 if request.trace_context and request.trace_context.request_type == "maisaka.replyer":
                     try:
                         shape = _normal_reply_shape(raw_response, response)
@@ -1224,66 +1173,12 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
         except ReqAbortException:
             raise
         except (ClientError, ServerError) as exc:
-            status_code = int(getattr(exc, "code", 500) or 500)
-            snapshot_path = await asyncio.to_thread(
-                self._save_failed_snapshot,
-                serialize_response_request_snapshot,
-                request,
-                exc,
-                model_info,
-                "models.generate_content",
-                snapshot_provider_request,
-            )
-            wrapped_error = RespNotOkException(status_code, str(exc))
-            attach_request_snapshot(wrapped_error, snapshot_path)
-            raise wrapped_error from exc
+            status_code = int(exc.code or 500)
+            raise RespNotOkException(status_code, str(exc)) from exc
         except (UnknownFunctionCallArgumentError, UnsupportedFunctionError, FunctionInvocationError) as exc:
-            wrapped_error = RespParseException(None, f"Gemini 工具调用参数错误: {exc}")
-            snapshot_path = await asyncio.to_thread(
-                self._save_failed_snapshot,
-                serialize_response_request_snapshot,
-                request,
-                wrapped_error,
-                model_info,
-                "models.generate_content",
-                snapshot_provider_request,
-            )
-            attach_request_snapshot(wrapped_error, snapshot_path)
-            raise wrapped_error from exc
-        except (ContentBlockedError, EmptyResponseException) as exc:
-            # NEKO: N08 gemini-fallback — 拦截保原失败快照与终态，不当普通空响应重试。
-            snapshot_path = await asyncio.to_thread(
-                self._save_failed_snapshot,
-                serialize_response_request_snapshot,
-                request,
-                exc,
-                model_info,
-                "models.generate_content",
-                snapshot_provider_request,
-            )
-            attach_request_snapshot(exc, snapshot_path)
-            raise
-        except Exception as exc:
-            if has_request_snapshot(exc):
-                raise
-            snapshot_path = await asyncio.to_thread(
-                self._save_failed_snapshot,
-                serialize_response_request_snapshot,
-                request,
-                exc,
-                model_info,
-                "models.generate_content",
-                snapshot_provider_request,
-            )
-            wrapped_error = (
-                exc
-                if isinstance(exc, (EmptyResponseException, RespParseException))
-                else NetworkConnectionError(str(exc))
-            )
-            attach_request_snapshot(wrapped_error, snapshot_path)
-            if wrapped_error is exc:
-                raise
-            raise wrapped_error from exc
+            raise RespParseException(None, f"Gemini 工具调用参数错误: {exc}") from exc
+        except (httpx.RequestError, OSError, TimeoutError) as exc:
+            raise NetworkConnectionError(str(exc)) from exc
 
     async def _execute_embedding_request(
         self,
@@ -1300,80 +1195,23 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
         model_info = request.model_info
         embedding_input = request.embedding_input
         extra_params = request.extra_params
-        snapshot_provider_request = {
-            "base_url": self.api_provider.base_url,
-            "endpoint": "/models/{model}:embedContent",
-            "method": "POST",
-            "operation": "models.embed_content",
-            "request_kwargs": {},
-        }
 
         try:
             embed_config = _build_embed_content_config(extra_params)
-            snapshot_provider_request["request_kwargs"] = {
-                "config": embed_config,
-                "contents": embedding_input,
-                "model": model_info.model_identifier,
-            }
             raw_response: EmbedContentResponse = await self.client.aio.models.embed_content(
                 model=model_info.model_identifier,
                 contents=embedding_input,
                 config=embed_config,
             )
         except (ClientError, ServerError) as exc:
-            status_code = int(getattr(exc, "code", 500) or 500)
-            snapshot_path = await asyncio.to_thread(
-                self._save_failed_snapshot,
-                serialize_embedding_request_snapshot,
-                request,
-                exc,
-                model_info,
-                "models.embed_content",
-                snapshot_provider_request,
-            )
-            wrapped_error = RespNotOkException(status_code, str(exc))
-            attach_request_snapshot(wrapped_error, snapshot_path)
-            raise wrapped_error from exc
-        except Exception as exc:
-            if has_request_snapshot(exc):
-                raise
-            snapshot_path = await asyncio.to_thread(
-                self._save_failed_snapshot,
-                serialize_embedding_request_snapshot,
-                request,
-                exc,
-                model_info,
-                "models.embed_content",
-                snapshot_provider_request,
-            )
-            wrapped_error = (
-                exc
-                if isinstance(exc, (EmptyResponseException, RespParseException))
-                else NetworkConnectionError(str(exc))
-            )
-            attach_request_snapshot(wrapped_error, snapshot_path)
-            if wrapped_error is exc:
-                raise
-            raise wrapped_error from exc
+            status_code = int(exc.code or 500)
+            raise RespNotOkException(status_code, str(exc)) from exc
+        except (httpx.RequestError, OSError, TimeoutError) as exc:
+            raise NetworkConnectionError(str(exc)) from exc
 
-        response = APIResponse(raw_data=raw_response)
         if not raw_response.embeddings:
-            exc = RespParseException(raw_response, "Gemini 嵌入响应解析失败，缺少 embeddings 字段。")
-            snapshot_path = await asyncio.to_thread(
-                self._save_failed_snapshot,
-                serialize_embedding_request_snapshot,
-                request,
-                exc,
-                model_info,
-                "models.embed_content",
-                snapshot_provider_request,
-            )
-            attach_request_snapshot(exc, snapshot_path)
-            raise exc
-        if raw_response.embeddings:
-            response.embedding = raw_response.embeddings[0].values
-        else:
-            raise RespParseException(raw_response, "响应解析失败，缺失 embeddings 字段")
+            raise RespParseException(raw_response, "Gemini 嵌入响应解析失败，缺少 embeddings 字段。")
+        response = APIResponse(embedding=raw_response.embeddings[0].values, raw_data=raw_response)
 
         billable_character_count = 0
         if raw_response.metadata is not None:
@@ -1401,13 +1239,6 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
         audio_base64 = request.audio_base64
         max_tokens = request.max_tokens
         extra_params = request.extra_params
-        snapshot_provider_request = {
-            "base_url": self.api_provider.base_url,
-            "endpoint": "/models/{model}:generateContent",
-            "method": "POST",
-            "operation": "models.generate_content",
-            "request_kwargs": {},
-        }
 
         transcription_prompt = str(
             extra_params.get(
@@ -1438,14 +1269,6 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
                 extra_params=extra_params,
                 enable_google_search=False,
             )
-            snapshot_provider_request["request_kwargs"] = {
-                "audio_base64": audio_base64,
-                "audio_mime_type": audio_mime_type,
-                "config": generation_config,
-                "contents": contents,
-                "model": model_identifier,
-                "transcription_prompt": transcription_prompt,
-            }
             raw_response: GenerateContentResponse = await self.client.aio.models.generate_content(
                 model=model_identifier,
                 contents=contents,
@@ -1454,42 +1277,13 @@ class GeminiClient(AdapterClient[AsyncIterator[GenerateContentResponse], Generat
             response, usage_record = _default_normal_response_parser(
                 raw_response,
                 logical_turn_id=uuid.uuid4().hex,
+                trace_context=request.trace_context,
             )
         except (ClientError, ServerError) as exc:
-            status_code = int(getattr(exc, "code", 500) or 500)
-            snapshot_path = await asyncio.to_thread(
-                self._save_failed_snapshot,
-                serialize_audio_request_snapshot,
-                request,
-                exc,
-                model_info,
-                "models.generate_content",
-                snapshot_provider_request,
-            )
-            wrapped_error = RespNotOkException(status_code, str(exc))
-            attach_request_snapshot(wrapped_error, snapshot_path)
-            raise wrapped_error from exc
-        except Exception as exc:
-            if has_request_snapshot(exc):
-                raise
-            snapshot_path = await asyncio.to_thread(
-                self._save_failed_snapshot,
-                serialize_audio_request_snapshot,
-                request,
-                exc,
-                model_info,
-                "models.generate_content",
-                snapshot_provider_request,
-            )
-            wrapped_error = (
-                exc
-                if isinstance(exc, (EmptyResponseException, RespParseException))
-                else NetworkConnectionError(str(exc))
-            )
-            attach_request_snapshot(wrapped_error, snapshot_path)
-            if wrapped_error is exc:
-                raise
-            raise wrapped_error from exc
+            status_code = int(exc.code or 500)
+            raise RespNotOkException(status_code, str(exc)) from exc
+        except (httpx.RequestError, OSError, TimeoutError) as exc:
+            raise NetworkConnectionError(str(exc)) from exc
 
         return response, usage_record
 

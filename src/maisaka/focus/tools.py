@@ -17,6 +17,7 @@ from src.core.tooling import (
     ToolAvailabilityContext,
     ToolExecutionContext,
     ToolExecutionResult,
+    ToolIdentity,
     ToolInvocation,
     ToolSpec,
 )
@@ -56,15 +57,6 @@ def execution_context(runtime: MaisakaHeartFlowChatting, reasoning: str) -> Tool
     )
 
 
-def _identity(spec: ToolSpec) -> Tuple[str, str, str, str]:
-    return (
-        spec.provider_name,
-        str(spec.metadata.get("registry_original_name", spec.name)),
-        str(spec.metadata.get("plugin_id", "")),
-        str(spec.metadata.get("server_name", "")),
-    )
-
-
 def _prefix_local_refs(value: Any, prefix: str) -> Any:
     """包装参数或合并定义时同步移动本地引用，避免 $defs 指向另一会话的 schema。"""
     if isinstance(value, list):
@@ -83,7 +75,7 @@ def routed_schema(spec: ToolSpec, session_id: str) -> Dict[str, Any]:
     native_schema = deepcopy(spec.parameters_schema or {"type": "object", "properties": {}})
     # MCP/插件可能本来就有名为 session_id 的业务参数；使用容器保留它的原义。
     if "session_id" in native_schema.get("properties", {}):
-        schema = {
+        schema: Dict[str, Any] = {
             "type": "object",
             "properties": {"tool_arguments": _prefix_local_refs(native_schema, "#/properties/tool_arguments")},
             "required": ["tool_arguments"],
@@ -118,18 +110,16 @@ class FocusToolRouter:
         """合并各会话的工具，保留权限差异与同名工具的来源身份。"""
         tail_loading = use_tail_tool_loading()
         load_all = global_config.capabilities.load_all_tools
-        identities: Dict[Tuple[str, str, str, str], str] = {}
+        identities: Dict[ToolIdentity, str] = {}
         routes: Dict[str, FocusToolRoute] = {}
         for session_id, runtime in list(self.group.members.items()):
             if not self.group.is_member_valid(runtime):
                 continue
             specs = await runtime._tool_registry.list_tools(availability_context(runtime))
             for original in specs:
-                if original.provider_name == "maisaka_builtin" and (
-                    not is_builtin_tool_in_action_stage(original) or get_builtin_tool_visibility(original) == "hidden"
-                ):
+                if original.provider_name == "maisaka_builtin" and not is_builtin_tool_in_action_stage(original):
                     continue
-                identity = _identity(original)
+                identity = original.identity
                 name = identities.get(identity)
                 if name is None:
                     name = original.name
@@ -201,19 +191,38 @@ class FocusToolRouter:
             and route is not None and not self.is_default_visible(route.spec)
         )
 
-    def definitions(self) -> List[ToolDefinitionInput]:
-        if self._load_all:
-            return [route.spec.to_llm_definition() for route in self.routes.values()]
-        definitions = []
-        # NEKO: N21 tool-discovery — only expose currently available routes discovered by their members.
-        for name, route in self.routes.items():
-            if self.is_default_visible(route.spec) or (
+    def knowledge_chat_ids(self) -> List[str]:
+        """只向 Planner 提供当前可使用内置知识检索的会话目录。"""
+        return sorted(
+            {
+                sid
+                for route in self.routes.values()
+                for sid, spec in route.variants.items()
+                if spec.enabled
+                and spec.provider_name == "maisaka_builtin"
+                and spec.name == "query_memory"
+                and sid in self.group.members
+                and self.group.is_member_valid(self.group.members[sid])
+            }
+        )
+
+    def _visible_routes(self) -> List[FocusToolRoute]:
+        # NEKO: N21 tool-discovery — 声明与来源沿同一顺序，仅认可获准成员发现的工具。
+        return [
+            route for name, route in self.routes.items()
+            if self._load_all or self.is_default_visible(route.spec) or (
                 not self._tail_loading and any(
-                    name in self.group.members[sid].discovered_tool_names for sid in route.variants
+                    name in self.group.members[sid].discovered_tool_names
+                    for sid in route.variants if sid in self.group.members
                 )
-            ):
-                definitions.append(route.spec.to_llm_definition())
-        return definitions
+            )
+        ]
+
+    def definitions(self) -> List[ToolDefinitionInput]:
+        return [route.spec.to_llm_definition() for route in self._visible_routes()]
+
+    def provider_types(self) -> List[str]:
+        return [route.spec.provider_type for route in self._visible_routes()]
 
     def deferred_notice(self) -> str:
         if self._load_all:
@@ -252,26 +261,30 @@ class FocusToolRouter:
         runtime = self.group.members.get(session_id)
         if runtime is None or not self.group.is_member_valid(runtime):
             return failure(f"session_id={session_id} 不属于当前有效共享组，不能执行工具。")
-        route = self.routes.get(tool_name)
+        routes = self.routes
+        route = routes.get(tool_name)
         original = route.variants.get(session_id) if route is not None else None
         if original is None:
             return failure(f"工具 {tool_name} 在目标聊天不可用，请先使用 tool_search 查询。")
-        try:
-            await asyncio.to_thread(validate, arguments, routed_schema(original, session_id))
-        except ValidationError as exc:
-            return failure(f"工具参数不符合目标聊天的声明：{exc.message}")
-        current = await runtime._tool_registry.get_tool_spec(original.name, availability_context(runtime))
-        if current is None or _identity(current) != _identity(original):
-            return failure("工具来源或目标权限已经变化，请重新查询工具。")
         if "session_id" in (original.parameters_schema or {}).get("properties", {}):
-            native_arguments = dict(arguments["tool_arguments"])
+            extra_keys = set(arguments) - {"session_id", "tool_arguments"}
+            raw_tool_arguments = arguments.get("tool_arguments")
+            if extra_keys or not isinstance(raw_tool_arguments, dict):
+                return failure("工具参数不符合目标聊天的声明：请通过 tool_arguments 对象传递业务参数。")
+            native_arguments = dict(raw_tool_arguments)
         else:
             native_arguments = {key: value for key, value in arguments.items() if key != "session_id"}
+        scope = availability_context(runtime)
+        current = await runtime._tool_registry.get_tool_spec(original.name, scope)
+        if current is None and original.name in await runtime._tool_registry.get_blocked_tool_names(scope):
+            return failure(f"工具已被插件在当前会话禁用：{tool_name}")
+        if current is None or current.identity != original.identity:
+            return failure("工具来源或目标权限已经变化，请重新查询工具。")
         native_arguments = runtime.expand_message_id_aliases(native_arguments)
         try:
             await asyncio.to_thread(validate, native_arguments, current.parameters_schema or {"type": "object"})
         except ValidationError as exc:
-            return failure(f"工具参数声明已经变化：{exc.message}")
+            return failure(f"工具参数不符合目标聊天的声明：{exc.message}")
         invocation.arguments = native_arguments
         invocation.metadata["focus_scope_id"] = self.group.scope_id
         native = ToolInvocation(
@@ -283,7 +296,15 @@ class FocusToolRouter:
             reasoning=reasoning,
             metadata=dict(invocation.metadata),
         )
-        result = await runtime._tool_registry.invoke(native, execution_context(runtime, reasoning))
+        # 校验参数期间目录仍可能变化，注册表分发前再次核对目标聊天中的工具来源。
+        context = execution_context(runtime, reasoning)
+        # 同组各聊天的同名工具可能对应不同来源，子代理授权使用组内展示名。
+        planned_tools = {
+            name: entry.variants[session_id] for name, entry in routes.items() if session_id in entry.variants
+        }
+        planned_tools[original.name] = original
+        context.planned_tools = planned_tools
+        result = await runtime._tool_registry.invoke(native, context)
         result.tool_name = tool_name
         result.metadata["session_id"] = session_id
         return invocation, result, runtime, original

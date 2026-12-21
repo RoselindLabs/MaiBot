@@ -24,6 +24,7 @@ function Fixture() {
       fields={['replyer', 'planner', 'utils', 'embedding'].map((name) => ({ name, type: 'object' }))}
       taskConfig={config.taskConfig} models={config.models} webServices={[]}
       openTask={openTask} onOpenTaskChange={setOpenTask} onChange={config.updateTaskConfig}
+      onConfigureMaiReplier={config.handleConfigureMaiReplier}
       hasProviders onAddWebService={() => {}} fallbackLabel={(field) => field.name}
     />
   </main>

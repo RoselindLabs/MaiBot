@@ -17,7 +17,7 @@ import time
 
 from src.common.logger import get_logger
 from src.plugin_runtime import detect_host_application_version
-from src.plugin_runtime.protocol.codec import Codec, MsgPackCodec
+from src.plugin_runtime.protocol.codec import MsgPackCodec
 from src.plugin_runtime.protocol.envelope import (
     Envelope,
     HelloPayload,
@@ -49,7 +49,7 @@ class RPCServer:
         self,
         transport: TransportServer,
         session_token: Optional[str] = None,
-        codec: Optional[Codec] = None,
+        codec: Optional[MsgPackCodec] = None,
         send_queue_size: int = 128,
         host_version: str = "",
         logger_name: str = _DEFAULT_LOGGER_NAME,
@@ -74,7 +74,7 @@ class RPCServer:
         self._pending_request_metadata: Dict[int, Dict[str, Any]] = {}
 
         # 发送队列（背压控制）
-        self._send_queue: Optional[asyncio.Queue[Tuple[Connection, bytes, asyncio.Future[None]]]] = None
+        self._send_queue: Optional[asyncio.Queue[Tuple[Connection, bytes, asyncio.Future[None], Optional[float]]]] = None
         self._send_worker_task: Optional[asyncio.Task[None]] = None
 
         # 运行状态
@@ -208,12 +208,10 @@ class RPCServer:
         Raises:
             RPCError: 调用失败
         """
-        if not self._connection or self._connection.is_closed:
+        conn = self._connection
+        if not conn or conn.is_closed:
             raise RPCError(ErrorCode.E_PLUGIN_CRASHED, "Runner 未连接")
-        # NEKO: N09 rpc-media — 固定请求连接与协商状态，编码await后不能误发到新连接。
-        connection = self._connection
-        media_enabled = self._hook_media_enabled
-        request_id = await self._id_gen.next()
+        request_id = self._id_gen.next()
         envelope = Envelope(
             request_id=request_id,
             message_type=MessageType.REQUEST,
@@ -225,6 +223,7 @@ class RPCServer:
 
         # 注册 pending future
         loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout_ms / 1000.0
         future: asyncio.Future[Envelope] = loop.create_future()
         self._pending_requests[request_id] = future
         hook_context = request_context(envelope)
@@ -239,21 +238,27 @@ class RPCServer:
             "started_at_monotonic": time.monotonic(),
             "payload_summary": self._summarize_payload(payload),
         }
+        send_completed = False
 
         try:
             # 发送请求
-            # Serialize CPU-heavy Base64/hash/MsgPack work, without adding a new
-            # executor work queue per concurrent send. Existing write queue stays.
-            async with self._encode_lock:
-                data = await asyncio.to_thread(encode_frame, self._codec, envelope, media_enabled)
-            if self._connection is not connection or connection.is_closed:
+            # NEKO: N09 rpc-media — 编码与发送共用期限，协商状态和请求绑定原连接。
+            media_enabled = self._hook_media_enabled
+            async with asyncio.timeout_at(deadline):
+                async with self._encode_lock:
+                    data = await asyncio.to_thread(encode_frame, self._codec, envelope, media_enabled)
+            if self._connection is not conn or conn.is_closed:
                 raise RPCError(ErrorCode.E_PLUGIN_CRASHED, "Runner connection changed during encoding")
-            await self._enqueue_send(connection, data)
+            await self._enqueue_send(conn, data, deadline=deadline)
+            send_completed = True
 
             # 等待响应
-            timeout_sec = timeout_ms / 1000.0
-            return await asyncio.wait_for(future, timeout=timeout_sec)
+            return await asyncio.wait_for(future, timeout=max(0.0, deadline - loop.time()))
         except asyncio.TimeoutError:
+            self._pending_requests.pop(request_id, None)
+            self._pending_request_metadata.pop(request_id, None)
+            if not send_completed:
+                await self._close_timed_out_send_connection(conn, f"请求 {method} 发送超时 ({timeout_ms}ms)")
             raise RPCError(ErrorCode.E_TIMEOUT, f"请求 {method} 超时 ({timeout_ms}ms)") from None
         except Exception as e:
             if isinstance(e, RPCError):
@@ -278,14 +283,26 @@ class RPCServer:
 
         while True:
             try:
-                conn, data, send_future = await self._send_queue.get()
+                conn, data, send_future, deadline = await self._send_queue.get()
             except asyncio.CancelledError:
                 break
 
             try:
+                if send_future.done():
+                    continue
                 if conn.is_closed:
                     raise RPCError(ErrorCode.E_PLUGIN_CRASHED, "Runner 未连接")
-                await conn.send_frame(data)
+                if deadline is None:
+                    await conn.send_frame(data)
+                else:
+                    remaining = deadline - asyncio.get_running_loop().time()
+                    if remaining <= 0:
+                        raise RPCError(ErrorCode.E_TIMEOUT, "请求在发送排队阶段超时")
+                    try:
+                        await asyncio.wait_for(conn.send_frame(data), timeout=remaining)
+                    except asyncio.TimeoutError:
+                        await self._close_timed_out_send_connection(conn, "Runner 发送帧超时，连接已关闭")
+                        raise RPCError(ErrorCode.E_TIMEOUT, "请求发送帧超时，连接已关闭") from None
                 if not send_future.done():
                     send_future.set_result(None)
             except asyncio.CancelledError:
@@ -422,6 +439,8 @@ class RPCServer:
                 if self._connection is not conn:
                     break
             except MediaWireError as e:
+                if self._connection is not conn:
+                    break
                 header = e.header
                 context = self._pending_hook_media.get(header.request_id) if header is not None else None
                 if header is not None and header.is_response() and context is not None and context.matches(header):
@@ -524,7 +543,7 @@ class RPCServer:
         failed_count = 0
         while True:
             try:
-                _conn, _data, send_future = self._send_queue.get_nowait()
+                _conn, _data, send_future, _deadline = self._send_queue.get_nowait()
             except asyncio.QueueEmpty:
                 break
 
@@ -535,24 +554,58 @@ class RPCServer:
 
         return failed_count
 
-    async def _enqueue_send(self, conn: Connection, data: bytes) -> None:
-        """通过发送队列串行发送消息，提供真实背压。"""
+    async def _close_timed_out_send_connection(self, conn: Connection, reason: str) -> None:
+        """关闭发送阶段超时的连接，防止半帧残留在流中。"""
+
+        should_notify_lost = False
+        async with self._connection_lock:
+            if self._connection is conn:
+                self._connection = None
+                should_notify_lost = True
+        with contextlib.suppress(Exception):
+            await conn.close()
+        if should_notify_lost:
+            self._fail_pending_requests(ErrorCode.E_PLUGIN_CRASHED, reason)
+            if self._connection_lost_callback is not None:
+                self._connection_lost_callback()
+
+    async def _enqueue_send(
+        self,
+        conn: Connection,
+        data: bytes,
+        *,
+        deadline: Optional[float] = None,
+    ) -> None:
+        """通过发送队列串行发送消息，提供真实背压与发送超时预算。"""
         if conn.is_closed:
             raise RPCError(ErrorCode.E_PLUGIN_CRASHED, "Runner 未连接")
 
         if self._send_queue is None:
-            await conn.send_frame(data)
+            if deadline is None:
+                await conn.send_frame(data)
+                return
+            loop = asyncio.get_running_loop()
+            await asyncio.wait_for(conn.send_frame(data), timeout=max(0.0, deadline - loop.time()))
             return
 
         loop = asyncio.get_running_loop()
         send_future: asyncio.Future[None] = loop.create_future()
 
         try:
-            self._send_queue.put_nowait((conn, data, send_future))
+            self._send_queue.put_nowait((conn, data, send_future, deadline))
         except asyncio.QueueFull:
             raise RPCError(ErrorCode.E_BACK_PRESSURE, "发送队列已满") from None
 
-        await send_future
+        if deadline is None:
+            await send_future
+            return
+
+        try:
+            await asyncio.wait_for(send_future, timeout=max(0.0, deadline - loop.time()))
+        except BaseException:
+            if not send_future.done():
+                send_future.cancel()
+            raise
 
 
 def _parse_version_tuple(version: str) -> Tuple[int, int, int]:

@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import tarfile
 import time
@@ -277,8 +278,23 @@ def smoke(directory: Path) -> None:
         raise ValueError("重复初始化修改了配置或创建了数据库")
 
 
-def find_recoverable_run_id(repo: str, version: str, *, expected_commit: str = "") -> str:
+def is_publish_run(repo: str, run_id: str) -> bool:
+    run = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/actions/runs/{int(run_id)}"], text=True))
+    return (
+        run["event"] in {"push", "workflow_dispatch"}
+        and run["path"] == ".github/workflows/publish-maibot.yml"
+        and run["head_repository"] is not None
+        and run["head_repository"]["full_name"] == repo
+        and run["display_title"].endswith("(publish)")
+    )
+
+
+def find_recoverable_run_id(repo: str, version: str, *, expected_commit: str = "", requested_run: str = "") -> str:
     """若 PyPI 已存在该版本文件，从同仓库未过期 artifact 中筛选与目标提交匹配的最近一次构建 run ID。"""
+    if requested_run:
+        if not is_publish_run(repo, requested_run):
+            raise ValueError(f"Run {requested_run} is not a MaiBot publishing run from {repo}")
+        return requested_run
     remote = pypi_files("maibot", version)
     if not remote:
         return ""
@@ -305,33 +321,107 @@ def find_recoverable_run_id(repo: str, version: str, *, expected_commit: str = "
                 and item["workflow_run"].get("id") is not None
             ):
                 candidates.append(item)
-    candidates.sort(key=lambda item: str(item.get("created_at", "")), reverse=True)
+    # A manual publish may run the workflow on main while building a different release ref.
+    # The downloaded manifest binds that source commit before publication.
+    candidates.sort(
+        key=lambda item: (item["workflow_run"].get("head_sha") == expected_commit, item["created_at"]),
+        reverse=True,
+    )
+    for item in candidates:
+        run_id = str(item["workflow_run"]["id"])
+        if is_publish_run(repo, run_id):
+            return run_id
+    raise ValueError(f"PyPI already contains maibot=={version}, but its original publishing artifact is unavailable")
 
-    # 优先选择与当前目标提交一致的 artifact；若无提交匹配记录则仅返回最近一次构建 run，由后续 verify + pypi-check 做 SHA256 硬校验。
-    if expected_commit:
-        for item in candidates:
-            if item["workflow_run"].get("head_sha") == expected_commit:
-                return str(item["workflow_run"]["id"])
-    return str(candidates[0]["workflow_run"]["id"]) if candidates else ""
+
+def prepare_webui_pkg(version: str, dist_dir: Path, output_dir: Path) -> None:
+    """组装 maibot-dashboard 发行包目录（供 Prepare Main Release 与 Publish WebUI Dist 共用）。"""
+    parsed_version = Version(version)
+    if str(parsed_version) != version:
+        raise ValueError(f"WebUI 版本号不符合 PEP 440 规范: {version!r}")
+    if not dist_dir.is_dir():
+        raise FileNotFoundError(f"WebUI 构建产物目录不存在: {dist_dir}")
+
+    if output_dir.exists():
+        shutil.rmtree(output_dir)
+
+    package_dir = output_dir / "maibot_dashboard"
+    package_dir.mkdir(parents=True, exist_ok=True)
+
+    (output_dir / "pyproject.toml").write_text(
+        f"""[project]
+name = "maibot-dashboard"
+version = "{version}"
+description = "MaiBot WebUI static assets"
+readme = "README.md"
+license = "GPL-3.0-only"
+requires-python = ">=3.10"
+
+[build-system]
+requires = ["setuptools>=80.9.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["maibot_dashboard"]
+exclude = ["maibot_dashboard.dist*"]
+
+[tool.setuptools.package-data]
+maibot_dashboard = ["dist/**"]
+""",
+        encoding="utf-8",
+    )
+    (output_dir / "README.md").write_text(
+        "# MaiBot WebUI Dist\n\n该包仅包含 MaiBot WebUI 的前端构建产物（dist）。\n",
+        encoding="utf-8",
+    )
+    (package_dir / "__init__.py").write_text(
+        'from .resources import get_dist_path\n\n__all__ = ["get_dist_path"]\n',
+        encoding="utf-8",
+    )
+    (package_dir / "resources.py").write_text(
+        'from pathlib import Path\n\ndef get_dist_path() -> Path:\n    return Path(__file__).parent / "dist"\n',
+        encoding="utf-8",
+    )
+    shutil.copytree(dist_dir, package_dir / "dist", symlinks=True)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "command",
-        choices=("prepare", "audit", "verify", "smoke", "pypi-check", "pypi-verify", "find-recovery"),
+        choices=(
+            "prepare",
+            "prepare-webui-pkg",
+            "audit",
+            "verify",
+            "smoke",
+            "pypi-check",
+            "pypi-verify",
+            "find-recovery",
+        ),
     )
     parser.add_argument("--source", type=Path, default=Path("source"))
     parser.add_argument("--directory", type=Path, default=Path("release-dist"))
+    parser.add_argument("--dist", type=Path, default=Path("dashboard/dist"))
+    parser.add_argument("--out", type=Path, default=Path(".webui_dist_pkg"))
     parser.add_argument("--version")
     parser.add_argument("--repo", default="")
     parser.add_argument("--expected-commit", default="")
+    parser.add_argument("--run-id", default="")
     parser.add_argument("--allow-prerelease", action="store_true")
     args = parser.parse_args()
     if args.command == "prepare":
         if not args.version:
             parser.error("prepare 需要 --version")
         prepare(args.source, args.directory, args.version, allow_prerelease=args.allow_prerelease)
+    elif args.command == "prepare-webui-pkg":
+        if not args.version:
+            parser.error("prepare-webui-pkg 需要 --version")
+        prepare_webui_pkg(args.version, args.dist, args.out)
     elif args.command == "audit":
         audit(args.directory, args.source)
     elif args.command == "smoke":
@@ -339,7 +429,9 @@ def main() -> None:
     elif args.command == "find-recovery":
         if not args.version or not args.repo:
             parser.error("find-recovery 需要 --version 与 --repo")
-        run_id = find_recoverable_run_id(args.repo, args.version, expected_commit=args.expected_commit)
+        run_id = find_recoverable_run_id(
+            args.repo, args.version, expected_commit=args.expected_commit, requested_run=args.run_id
+        )
         if run_id:
             print(run_id)
     elif args.command.startswith("pypi-"):

@@ -185,7 +185,7 @@ async def test_off_window_target_fallback_uses_same_session_in_both_hooks(target
         seen.append((name, key, lookup.get(key)))
         return HookDispatchResult(name, kwargs=payload)
 
-    gen._get_runtime_manager = lambda: SimpleNamespace(invoke_hook=dispatch)
+    gen._get_runtime_manager = lambda: SimpleNamespace(invoke_hook=dispatch, has_hook_handlers=lambda name: True)
     items = await gen._prepare_generation_messages(**args([msg("later", TextComponent("latest"))], target))
     await gen._invoke_before_model_request_hook(
         request_messages=items,

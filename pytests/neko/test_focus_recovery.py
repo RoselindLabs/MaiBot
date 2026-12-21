@@ -33,15 +33,20 @@ def recovery(setup_group, monkeypatch):
     monkeypatch.setattr("src.maisaka.chat_loop_service.complete_missing_planner_action", AsyncMock(return_value=None))
 
     class Hooks:
+        def has_hook_handlers(self, name):
+            return name in {"maisaka.planner.before_request", "maisaka.planner.after_response"}
+
         async def invoke_hook(self, name, **kwargs):
-            return SimpleNamespace(kwargs=kwargs)
+            return SimpleNamespace(modified=False, kwargs=kwargs)
 
     monkeypatch.setattr(service, "_get_runtime_manager", lambda: Hooks())
     state = SimpleNamespace(planner=[], summaries=[], failure=None, summary_failure=None, during_summary=None)
 
     class CapacityClient:
+        supports_reasoning_continuation = False
+
         async def generate_response_with_context(self, *, context_factory, options):
-            items = context_factory(None)
+            items = context_factory(self)
             size = sum("recovery-msg-" in get_item_text(item) for item in items)
             state.planner.append(size)
             if state.failure:
@@ -59,11 +64,13 @@ def recovery(setup_group, monkeypatch):
             return result
 
     class SummaryClient:
+        supports_reasoning_continuation = False
+
         def __init__(self, **kwargs):
             pass
 
         async def generate_response_with_context(self, *, context_factory, options):
-            items = context_factory(None)
+            items = context_factory(self)
             texts = [get_item_text(item) for item in items]
             state.summaries.append(texts)
             # The request contains no original chat Items: only encoded batch data.
@@ -343,8 +350,11 @@ async def test_hook_material_is_retained_or_ownership_rejected(recovery, monkeyp
     before = list(group.entries)
 
     class Hooks:
+        def has_hook_handlers(self, name):
+            return name == "maisaka.planner.before_request"
+
         async def invoke_hook(self, name, **kwargs):
-            items = kwargs["items"]
+            items = list(kwargs["items"])
             if rewrite:
                 items.pop(1)
             items.extend(
@@ -352,7 +362,7 @@ async def test_hook_material_is_retained_or_ownership_rejected(recovery, monkeyp
                     [ContextItemBuilder().set_role(RoleType.User).add_text_content("hook-owned-reference").build()]
                 )
             )
-            return SimpleNamespace(kwargs=kwargs)
+            return SimpleNamespace(modified=True, kwargs={**kwargs, "items": items})
 
     monkeypatch.setattr(group._service, "_get_runtime_manager", lambda: Hooks())
     if rewrite:

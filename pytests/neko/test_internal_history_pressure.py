@@ -445,12 +445,15 @@ async def test_end_cycle_only_attempts_pressure_after_successful_planner(monkeyp
     monkeypatch.setattr(reasoning, "_compact_private_internal_history", attempt)
     await reasoning._end_cycle(SimpleNamespace(time_records={}))
     attempt.assert_not_awaited()
+    await reasoning._end_cycle(SimpleNamespace(time_records={"planner": 1.0}), enable_compaction=False)
+    attempt.assert_not_awaited()
     await reasoning._end_cycle(SimpleNamespace(time_records={"planner": 1.0}))
     attempt.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_cancelled_tool_await_finally_end_cycle_starts_no_pressure_work(monkeypatch):
+@pytest.mark.parametrize("enable_compaction", [False, True])
+async def test_cancelled_tool_await_finally_end_cycle_starts_no_pressure_work(monkeypatch, enable_compaction):
     reasoning, runtime = engine(pressure_history())
     runtime._log_cycle_completed = Mock()
     original = runtime._chat_history
@@ -476,7 +479,8 @@ async def test_cancelled_tool_await_finally_end_cycle_starts_no_pressure_work(mo
             # Reproduce run_loop's tool cancellation -> finally -> _end_cycle,
             # not a stub raising cancellation from inside summary generation.
             assert asyncio.current_task().cancelling() == 1
-            await reasoning._end_cycle(detail)
+            # Also exercise the worker's cancellation guard independently of the cycle flag.
+            await reasoning._end_cycle(detail, enable_compaction=enable_compaction, enable_learning=False)
 
     task = asyncio.create_task(cancelled_during_tool())
     await tool_started.wait()
@@ -484,7 +488,10 @@ async def test_cancelled_tool_await_finally_end_cycle_starts_no_pressure_work(mo
     with pytest.raises(asyncio.CancelledError):
         await task
     assert task.cancelled() and task.cancelling() == 1
-    normal_cleanup.assert_awaited_once()  # Existing chat cleanup was not changed.
+    normal_cleanup.assert_awaited_once()
+    assert normal_cleanup.await_args.kwargs == {
+        "enable_compaction": enable_compaction, "enable_learning": False, "suppress_snapshots": False,
+    }
     runtime._log_cycle_completed.assert_called_once()
     worker.assert_not_called()
     summary.assert_not_awaited()

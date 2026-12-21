@@ -1086,6 +1086,20 @@ class CapabilitiesConfig(ConfigBase):
     )
     """搜索命中后，在下次请求中声明获准工具，可能影响缓存。关闭或开启实验性工具末尾加载时，定义随搜索结果提供。"""
 
+    strip_assistant_messages: bool = Field(
+        default=False,
+        json_schema_extra={
+            "label": {
+                "zh_CN": "移除历史纯文本分析",
+                "en_US": "Strip assistant text messages",
+                "ja_JP": "履歴のテキスト分析を除外",
+            },
+            "x-widget": "switch",
+            "advanced": True,
+        },
+    )
+    """仅在非被动回复的 Planner 中生效：发送请求前过滤历史中的纯文本助手分析消息（保留工具调用链），缓解部分模型受历史纯文本分析影响而不调用工具的问题。"""
+
     tool_result_condense: bool = Field(
         default=False,
         json_schema_extra={
@@ -1918,6 +1932,18 @@ class AMemorixStorageConfig(ConfigBase):
     )
     """数据目录"""
 
+    graph_snapshot_retention: int = Field(
+        default=2, ge=1,
+        json_schema_extra={"label": {"zh_CN": "图快照保留数", "en_US": "Graph snapshots to retain", "ja_JP": "グラフの保存世代数"}},
+    )
+    """包含当前快照在内的正式图快照总数，重启生效。"""
+
+    graph_snapshot_tmp_max_age_hours: int = Field(
+        default=24, ge=1,
+        json_schema_extra={"label": {"zh_CN": "临时图快照过期小时数", "en_US": "Temporary snapshot age in hours", "ja_JP": "一時スナップショットの有効時間"}},
+    )
+    """旧版临时图快照连续未更新达到该小时数后，在启动或保存时回收。"""
+
 
 class AMemorixImageMemoryConfig(ConfigBase):
     """A_Memorix 图片资产、向量任务和相似召回配置。"""
@@ -2068,6 +2094,18 @@ class AMemorixParagraphVectorBackfillConfig(ConfigBase):
     )
     """是否启用回填任务"""
 
+    adaptive_scheduling: bool = Field(
+        default=False,
+        json_schema_extra={
+            "label": {
+                "zh_CN": "繁忙时延后自动回填",
+                "en_US": "Defer automatic backfill under load",
+                "ja_JP": "高負荷時に自動バックフィルを遅延",
+            },
+        },
+    )
+    """事件循环延迟或向量检索等锁时，每轮最多额外等待 5 秒再领取任务"""
+
     interval_seconds: int = Field(
         default=60,
         ge=5,
@@ -2135,6 +2173,32 @@ class AMemorixEmbeddingConfig(ConfigBase):
         },
     )
     """记忆向量的维度，需要与向量化模型保持一致"""
+
+    paragraph_index_cache_mib: int = Field(
+        default=0,
+        ge=0,
+        json_schema_extra={
+            "label": {
+                "zh_CN": "段落索引缓存预算（MiB）",
+                "en_US": "Paragraph index cache budget (MiB)",
+                "ja_JP": "段落インデックスのキャッシュ容量（MiB）",
+            },
+        },
+    )
+    """双池模式下，0 表示段落索引全量常驻。正值按检索范围缓存 SQ8 编码，超出预算时分块读取，慢盘上的全局检索会变慢。重启生效。"""
+
+    graph_index_cache_mib: int = Field(
+        default=0,
+        ge=0,
+        json_schema_extra={
+            "label": {
+                "zh_CN": "图向量索引缓存预算（MiB）",
+                "en_US": "Graph vector index cache budget (MiB)",
+                "ja_JP": "グラフベクトルインデックスのキャッシュ容量（MiB）",
+            },
+        },
+    )
+    """双池模式下，0 表示实体和关系的 SQ8 索引全量常驻。正值限制编码缓存，未缓存部分需要读盘，慢盘上群聊召回会变慢。重启生效。"""
 
     dimension_request_mode: Literal["explicit", "always", "never"] = Field(
         default="explicit",
@@ -2789,6 +2853,30 @@ class AMemorixRetrievalConfig(ConfigBase):
     )
     """是否启用并行检索"""
 
+    topic_index_snapshot: bool = Field(
+        default=False,
+        json_schema_extra={
+            "label": {
+                "zh_CN": "复用群聊话题索引快照",
+                "en_US": "Reuse group chat topic index snapshots",
+                "ja_JP": "グループチャットのトピック索引スナップショットを再利用",
+            },
+        },
+    )
+    """完整构建后保存数值结果。重启后首次群聊召回顺序校验向量和元数据，输入一致时跳过重新聚类。"""
+
+    topic_build_scratch_dir: str = Field(
+        default="",
+        json_schema_extra={
+            "label": {
+                "zh_CN": "群聊话题构建临时目录",
+                "en_US": "Group chat topic build scratch directory",
+                "ja_JP": "グループチャットのトピック構築用一時ディレクトリ",
+            },
+        },
+    )
+    """留空时使用内存。指定已有目录后，全量构建将向量矩阵映射到临时文件。相对路径基于记忆数据目录，建议使用高速本地盘。"""
+
     search: AMemorixRetrievalSearchConfig = Field(
         default_factory=AMemorixRetrievalSearchConfig,
         json_schema_extra={
@@ -3208,6 +3296,9 @@ class AMemorixEpisodeConfig(ConfigBase):
 
 class AMemorixPersonProfileConfig(ConfigBase):
     """人物画像配置"""
+
+    attribution_verification_enabled: bool = True
+    """后台按小批次核验历史事实的人物归属；关闭后仍执行读取时的身份约束。"""
 
     enabled: bool = Field(
         default=True,
@@ -4467,6 +4558,7 @@ class EmojiConfig(ConfigBase):
 
     check_interval: int = Field(
         default=10,
+        ge=1,
         json_schema_extra={
             "label": {
                 "zh_CN": "检查间隔",
@@ -5892,7 +5984,9 @@ class PluginRuntimeConfig(ConfigBase):
     """等待插件 Runner 启动完成的最长时间。"""
 
     hook_blocking_timeout_sec: float = Field(
-        default=60,
+        default=60.0,
+        gt=0,
+        allow_inf_nan=False,
         json_schema_extra={
             "label": {
                 "zh_CN": "阻塞 Hook 超时秒数",
@@ -5902,7 +5996,7 @@ class PluginRuntimeConfig(ConfigBase):
             "x-widget": "number",
         },
     )
-    """单个阻塞 Hook 最多允许运行多久。"""
+    """单个阻塞 Hook 的超时秒数，须为有限正数，调度精度为 1 毫秒。"""
 
     ipc_socket_path: str = Field(
         default="",

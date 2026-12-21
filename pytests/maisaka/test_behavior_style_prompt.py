@@ -1,6 +1,6 @@
 import pytest
 
-from src.chat.replyer.maisaka_generator_base import BaseMaisakaReplyGenerator
+from src.chat.replyer.maisaka_generator import MaisakaReplyGenerator
 from src.common.i18n import use_locale
 from src.common.prompt_i18n import load_prompt
 from src.config.config import global_config
@@ -25,7 +25,7 @@ def test_replyer_keeps_using_personality(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(global_config.personality, "personality", "测试核心人格。")
     monkeypatch.setattr(global_config.personality, "behavior_style", "这段行为风格只应提供给 Planner。")
 
-    generator = object.__new__(BaseMaisakaReplyGenerator)
+    generator = object.__new__(MaisakaReplyGenerator)
     prompt = generator._build_personality_prompt()
 
     assert "测试核心人格。" in prompt
@@ -42,7 +42,7 @@ def test_attention_drift_follows_live_config_in_planner_and_replyer(
     monkeypatch: pytest.MonkeyPatch, prompt_name: str, locale: str, heading: str, is_group_chat: bool
 ) -> None:
     if prompt_name == "maisaka_replyer":
-        generator = object.__new__(BaseMaisakaReplyGenerator)
+        generator = object.__new__(MaisakaReplyGenerator)
         generator._load_prompt = load_prompt
         monkeypatch.setattr(generator, "_get_reply_scene", lambda session_id: get_scene(is_group_chat))
         monkeypatch.setattr(generator, "_build_chat_attention_block", lambda session_id: "")

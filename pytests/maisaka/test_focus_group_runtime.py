@@ -320,7 +320,10 @@ async def test_focus_deferred_call_explains_discovery_before_session_validation(
             ToolCall("finish", "wait", {"session_id": "B"}),
         ]),
     ])
-    hooks = SimpleNamespace(invoke_hook=AsyncMock(side_effect=lambda name, **kwargs: SimpleNamespace(kwargs=kwargs)))
+    hooks = SimpleNamespace(
+        has_hook_handlers=lambda name: name == "maisaka.planner.before_request",
+        invoke_hook=AsyncMock(side_effect=lambda name, **kwargs: SimpleNamespace(modified=False, kwargs=kwargs)),
+    )
     client = SimpleNamespace(generate_response_with_context=model)
     model_without_web = AsyncMock(return_value=LLMResponseResult.from_portable_output(tool_calls=[
         ToolCall("withheld", web_tool.name, valid),
@@ -349,7 +352,7 @@ async def test_focus_deferred_call_explains_discovery_before_session_validation(
                 definition for definition in kwargs["tool_definitions"]
                 if definition["function"]["name"] != web_tool.name
             ]
-        return SimpleNamespace(kwargs=kwargs)
+        return SimpleNamespace(modified=True, kwargs=kwargs)
 
     # A discovered route may still be removed by a request hook; only the sent list counts.
     hooks.invoke_hook.side_effect = withhold_web
@@ -518,7 +521,7 @@ async def test_wait_closes_tool_batch_and_cancels_later_calls(setup_group):
         ]
     )
     batch = FocusContextEntry(list(response.raw_messages), {"A", "B"})
-    _, paused = await group._execute_tools(response, batch, group._generation)
+    _, paused = await group._execute_tools(response, response.tool_calls, batch, group._generation)
     assert paused
     assert [row[2] for row in trace] == [{"text": "first"}, {"seconds": 30}]
     results = [message for message in batch.messages if isinstance(message, ToolResultMessage)]
@@ -880,7 +883,7 @@ async def test_media_and_post_messages_do_not_split_tool_results(setup_group):
         ]
     )
     batch = FocusContextEntry(list(response.raw_messages), {"A", "B"})
-    await group._execute_tools(response, batch, group._generation)
+    await group._execute_tools(response, response.tool_calls, batch, group._generation)
     after_model = batch.messages[len(response.raw_messages) :]
     assert [message.role for message in after_model] == ["tool", "tool", "user", "user"]
     assert after_model[2].processed_plain_text == "素材 A"
@@ -949,7 +952,7 @@ async def test_regroup_transfers_unprocessed_real_messages_only(setup_group, mon
         return new_group
 
     monkeypatch.setattr(manager, "attach", attach)
-    member._reasoning_engine._build_history_message = AsyncMock(return_value=history)
+    member._reasoning_engine._build_history_message = Mock(return_value=history)
     await manager.reconcile(member)
     if enabled:
         assert new_group._pending[0].messages[0].original_message is incoming

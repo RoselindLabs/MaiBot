@@ -8,7 +8,7 @@ import ast
 import asyncio
 import pytest
 
-from src.chat.replyer import maisaka_generator_base as generator_module
+from src.chat.replyer import maisaka_generator as generator_module
 from src.common.data_models.message_component_data_model import (
     AtComponent,
     MessageSequence,
@@ -94,7 +94,7 @@ def test_actual_hook_registration_is_readonly_and_bounded():
 
 @pytest.mark.parametrize("outcome", ["success", "timeout", "cancelled"])
 async def test_actual_expression_budget_preserves_success_and_external_cancellation(monkeypatch, outcome):
-    generator = object.__new__(generator_module.BaseMaisakaReplyGenerator)
+    generator = object.__new__(generator_module.MaisakaReplyGenerator)
     monkeypatch.setattr(generator, "_resolve_session_id", lambda value: value)
     monkeypatch.setattr(global_config.expression, "use_vector_expression", True)
     expected = SimpleNamespace(

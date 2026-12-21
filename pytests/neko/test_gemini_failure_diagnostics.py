@@ -21,6 +21,7 @@ def test_normal_gemini_selects_one_candidate_without_mixing_text_reasoning_or_to
     raw = types.GenerateContentResponse(
         candidates=[
             types.Candidate(
+                finish_reason="STOP",
                 content=types.Content(
                     parts=[
                         types.Part(text="first reasoning", thought=True),
@@ -237,7 +238,6 @@ def test_existing_snapshot_and_retry_events_carry_diagnostics_without_extra_stor
         internal_request=request(),
         model_info=model,
         operation="models.generate_content",
-        provider_request={},
         trace_context=trace,
     )
     assert path is not None and path.exists()
@@ -270,7 +270,6 @@ def test_diagnostic_failure_cannot_hide_or_replace_the_original_snapshot(snapsho
             name="synthetic", model_identifier="synthetic", api_provider="synthetic", model_type="llm"
         ),
         operation="models.generate_content",
-        provider_request={},
     )
     assert path is not None and path.exists()
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -466,7 +465,8 @@ async def test_prohibited_content_stops_retry_and_fallback_with_original_diagnos
     assert h.transport.generate_content_stream.await_count == (1 if stream else 0)
     h.retry.assert_not_called()
     h.error.assert_called_once_with(model_name="primary", message=str(captured.value))
-    assert h.orchestrator.model_usage == {"primary": (0, 0, 0), "backup": (0, 0, 0)}
+    # 已上报的失败尝试也计费，内容拦截不增加可用性惩罚。
+    assert h.orchestrator.model_usage == {"primary": (42, 0, 0), "backup": (0, 0, 0)}
     if stream:
         assert stream_state == {"closed": True, "continued": False}
     path = next(snapshots.LLM_REQUEST_LOG_DIR.rglob("*.json"))
@@ -520,19 +520,16 @@ async def test_transport_failures_keep_the_existing_retry_policy(blocked_request
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stream", [False, True])
-async def test_custom_parsers_cannot_turn_a_block_into_output(blocked_request_harness, stream):
+async def test_block_precedes_content_processing(blocked_request_harness, stream, monkeypatch):
+    from src.llm_models.model_client import gemini_client
+
     h = blocked_request_harness
     raw = blocked_response()
-    parser = Mock(side_effect=AssertionError("blocked response reached custom parser"))
-    received = []
+    parser = Mock(side_effect=AssertionError("blocked response reached content processing"))
+    monkeypatch.setattr(gemini_client, "_process_stream_chunk" if stream else "_collect_function_calls", parser)
 
     async def chunks():
         yield raw
-
-    async def handler(source, interrupt):
-        async for chunk in source:
-            received.append(chunk)
-        raise AssertionError("blocked stream completed as success")
 
     h.transport.generate_content.return_value = raw
     h.transport.generate_content_stream.return_value = chunks() if stream else None
@@ -541,11 +538,8 @@ async def test_custom_parsers_cannot_turn_a_block_into_output(blocked_request_ha
             h.request_type,
             context_factory=lambda client: h.items,
             force_stream_mode=stream,
-            async_response_parser=parser,
-            stream_response_handler=handler,
         )
     parser.assert_not_called()
-    assert received == []
     h.retry.assert_not_called()
 
 
@@ -562,7 +556,7 @@ async def test_cancellation_is_not_reported_as_content_block(blocked_request_har
 
 @pytest.mark.asyncio
 async def test_stream_interrupt_precedes_block_and_closes_generator():
-    from src.llm_models.model_client.gemini_client import _check_stream_content_blocks
+    from src.llm_models.model_client.gemini_client import _default_stream_response_handler
 
     interrupt = asyncio.Event()
     interrupt.set()
@@ -575,8 +569,7 @@ async def test_stream_interrupt_precedes_block_and_closes_generator():
             closed.append(True)
 
     with pytest.raises(ReqAbortException):
-        async for _ in _check_stream_content_blocks(chunks(), interrupt):
-            pytest.fail("interrupted stream yielded content")
+        await _default_stream_response_handler(chunks(), interrupt, logical_turn_id="synthetic")
     assert closed == [True]
 
 
@@ -615,7 +608,7 @@ async def test_prohibited_content_uses_only_configured_grok(blocked_request_harn
     assert result.model_info.name == "backup"
     assert h.items == before
     assert h.registry.await_count == 2
-    assert h.orchestrator.model_usage["primary"] == (0, 0, 0)
+    assert h.orchestrator.model_usage["primary"] == (42, 0, 0)
     h.retry.assert_not_called()
     h.error.assert_not_called()
 
@@ -669,27 +662,28 @@ async def test_content_fallback_never_returns_to_other_models(blocked_request_ha
     with pytest.raises(expected):
         await h.orchestrator._execute_request(h.request_type, context_factory=lambda client: h.items)
     assert h.registry.await_count == 2
-    assert h.orchestrator.model_usage["primary"] == (0, 0, 0)
+    assert h.orchestrator.model_usage["primary"] == (42, 0, 0)
     assert h.orchestrator.model_usage["backup"][2] == 0
     assert h.orchestrator.model_usage["other"] == (0, 0, 0)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["legacy_grok", "custom", "disabled"])
-async def test_late_stream_block_cannot_mix_model_outputs(blocked_request_harness, mode):
+@pytest.mark.parametrize("metadata_only", [False, True])
+async def test_late_stream_block_cannot_mix_model_outputs(blocked_request_harness, mode, metadata_only, monkeypatch):
+    from src.llm_models.model_client import gemini_client
+
     h = blocked_request_harness
     h.task.gemini_fallback_mode = mode
     h.task.gemini_fallback_model = "backup"
     h.models["backup"].model_identifier = "grok-4.7"
-    received = []
+    received = Mock(wraps=gemini_client._process_stream_chunk)
+    monkeypatch.setattr(gemini_client, "_process_stream_chunk", received)
+    first = types.GenerateContentResponse(model_version="synthetic") if metadata_only else success_response()
 
     async def chunks():
-        yield success_response()
+        yield first
         yield blocked_response()
-
-    async def handler(source, interrupt):
-        async for chunk in source:
-            received.append(chunk)
 
     h.transport.generate_content_stream.return_value = chunks()
     with pytest.raises(ContentBlockedError) as captured:
@@ -697,10 +691,10 @@ async def test_late_stream_block_cannot_mix_model_outputs(blocked_request_harnes
             h.request_type,
             context_factory=lambda client: h.items,
             force_stream_mode=True,
-            stream_response_handler=handler,
         )
     assert captured.value.stream_started
-    assert len(received) == 1
+    received.assert_called_once()
+    assert received.call_args.args[0] is first
     assert h.registry.await_count == 1
     h.retry.assert_not_called()
 
@@ -846,6 +840,8 @@ def fallback_config_workspace(tmp_path, monkeypatch):
     monkeypatch.setattr(routes, "CONFIG_DIR", paths[0].parent)
     reload = AsyncMock()
     monkeypatch.setattr(routes, "_reload_model_config_after_save", reload)
+    current = routes.get_model_config()["config"]
+    data.update(_shared_catalog=current["_shared_catalog"], _task_revision=current["_task_revision"])
     return SimpleNamespace(data=data, paths=paths, catalog=catalog, routes=routes, reload=reload)
 
 
@@ -866,6 +862,7 @@ async def test_real_config_save_roundtrip_and_default_reset_clear_custom(fallbac
     assert loaded.model_task_config.planner.gemini_fallback_model == "backup"
     assert loaded.model_task_config.planner.hard_timeout == 83
     saved = h.routes.get_model_config()["config"]
+    h.data.update(_shared_catalog=saved["_shared_catalog"], _task_revision=saved["_task_revision"])
     assert saved["model_task_config"]["planner"]["gemini_fallback_mode"] == "custom"
     assert "models" not in tomllib.loads(h.paths[0].read_text(encoding="utf-8"))
     if reset_mode is None:
@@ -957,7 +954,7 @@ def test_old_config_upgrade_and_generated_template_preserve_legacy_defaults(tmp_
         if name != "web_search":
             assert task.pop("gemini_fallback_mode") == "legacy_grok"
             assert task.pop("gemini_fallback_model") == ""
-    assert MODEL_CONFIG_VERSION == "1.17.31"
+    assert MODEL_CONFIG_VERSION == "1.17.32"
     if old_version == "1.17.30":
         # The official speech template has TTS assignments but no fork emoji task.
         del data["model_task_config"]["emoji"]

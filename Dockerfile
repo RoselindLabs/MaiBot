@@ -1,7 +1,7 @@
 # Image layers are arranged by frequency of change from lowest to highest.
 # Once Python, uv, or Bun image changes all subsequent layers are rebuilt, therefore pin all three.
-FROM ghcr.io/astral-sh/uv:0.13.0@sha256:cdc6093146eb3ff6a40107b38f008b789e050e77ad87865e381d9917da55a168 AS uv
-FROM python:3.13-slim@sha256:70729b46c69b4f1e97c4822c1af3df53a1476cf5ddc6c087c0c10bc3a5678c2f AS base
+FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
 FROM --platform=$BUILDPLATFORM oven/bun:1.2.23-slim@sha256:9654aa08d4b7e778b84148921bab8edc1409c8d0a85707b8c801dd7cf1878971 AS webui-builder
 
 # Build WebUI static assets directly from source so Docker images always match the exact commit.
@@ -65,6 +65,9 @@ COPY tools/release/pyproject.toml tools/release/pyproject.toml
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project --link-mode=copy \
         --no-install-package maibot-dashboard
+
+# Expose the bundled imageio-ffmpeg binary on PATH for plugins invoking ffmpeg directly.
+RUN ln -sf "$(/MaiMBot/.venv/bin/python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg
 
 # Copy project source and install freshly built maibot-dashboard wheel offline into .venv
 COPY . .

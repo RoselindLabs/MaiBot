@@ -8,7 +8,10 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { getConfigWidgets, invokeConfigWidget } from '@/lib/plugin-api/config'
+import { unifiedWsClient } from '@/lib/unified-ws'
 import { cn } from '@/lib/utils'
+
+const MAX_TIMEOUT_MS = 2_147_483_647
 
 /** 运行时数据独立于配置草稿；离开页面后不保留登录二维码。 */
 export function ConfigWidgetsPanel({ pluginId }: { pluginId: string }) {
@@ -16,6 +19,9 @@ export function ConfigWidgetsPanel({ pluginId }: { pluginId: string }) {
   const queryKey = ['plugin-config-widgets', pluginId] as const
   const [open, setOpen] = useState(true)
   const [now, setNow] = useState(Date.now)
+  const [wsConnected, setWsConnected] = useState(
+    () => unifiedWsClient.getStatus() === 'connected'
+  )
   const action = useMutation({
     mutationFn: (actionId: string) => invokeConfigWidget(pluginId, actionId),
     retry: false,
@@ -33,16 +39,87 @@ export function ConfigWidgetsPanel({ pluginId }: { pluginId: string }) {
     queryKey,
     queryFn: ({ signal }) => getConfigWidgets(pluginId, signal),
     enabled: !action.isPending,
-    refetchInterval: 2000,
+    // plugin_runtime 只通知插件状态变化，不带控件快照。连上后放宽到 15s，断线仍 2s 兜底。
+    refetchInterval: wsConnected ? 15_000 : 2_000,
     refetchIntervalInBackground: false,
     gcTime: 0,
     staleTime: 0,
     retry: false,
   })
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
+    if (snapshot.isError || !snapshot.data) return
+    const current = Date.now()
+    const { widgets, states } = snapshot.data
+    const deadlines: number[] = []
+    let hasStaleExpiry = false
+
+    for (const widget of widgets) {
+      const state = states[widget.id]
+      if (!state?.visible || state.expires_at == null) continue
+      const deadline = state.expires_at * 1000
+      if (deadline > current) {
+        deadlines.push(deadline)
+      } else if (now < deadline) {
+        hasStaleExpiry = true
+      }
+    }
+
+    const timers: number[] = []
+    if (hasStaleExpiry) {
+      timers.push(window.setTimeout(() => setNow(current), 0))
+    }
+    if (deadlines.length > 0) {
+      const delay = Math.min(MAX_TIMEOUT_MS, Math.max(0, Math.min(...deadlines) - current + 10))
+      timers.push(window.setTimeout(() => setNow(Date.now()), delay))
+    }
+
+    return () => {
+      for (const timer of timers) {
+        window.clearTimeout(timer)
+      }
+    }
+  }, [snapshot.data, snapshot.isError, now])
+
+  useEffect(() => {
+    const subscriberToken = Symbol(`ConfigWidgetsPanel:${pluginId}`)
+    let cancelled = false
+    let subscribed = false
+    const stopStatus = unifiedWsClient.onConnectionChange(setWsConnected)
+    const stopEvents = unifiedWsClient.addEventListener((message) => {
+      if (message.domain === 'plugin_runtime' && message.topic === 'main') {
+        void queryClient.invalidateQueries({ queryKey: ['plugin-config-widgets', pluginId] })
+      }
+    })
+    void unifiedWsClient
+      .subscribe('plugin_runtime', 'main', undefined, subscriberToken)
+      .then(() => {
+        subscribed = true
+        if (cancelled) {
+          subscribed = false
+          void unifiedWsClient
+            .unsubscribe('plugin_runtime', 'main', subscriberToken)
+            .catch((error: unknown) => {
+              console.error('退订插件运行状态失败:', error)
+            })
+        }
+      })
+      .catch((error: unknown) => {
+        console.error('订阅插件运行状态失败:', error)
+      })
+    return () => {
+      cancelled = true
+      stopStatus()
+      stopEvents()
+      if (subscribed) {
+        subscribed = false
+        void unifiedWsClient
+          .unsubscribe('plugin_runtime', 'main', subscriberToken)
+          .catch((error: unknown) => {
+            console.error('退订插件运行状态失败:', error)
+          })
+      }
+    }
+  }, [pluginId, queryClient])
   const error = action.error ?? snapshot.error
   const visibleWidgets = snapshot.isError
     ? []

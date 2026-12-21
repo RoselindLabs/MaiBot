@@ -283,21 +283,27 @@ def test_send_after_echo_keeps_one_context_but_reports_successful_send():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("send_during_build", [False, True])
-async def test_queued_echo_is_deduplicated_even_if_send_completes_during_media_build(send_during_build):
+@pytest.mark.parametrize("send_first", [False, True])
+async def test_queued_echo_and_send_receipt_share_one_history_entry(send_first):
     message = context_message()
-    runtime = SimpleNamespace(_chat_history=[] if send_during_build else [history_item(message)])
-    engine = object.__new__(MaisakaReasoningEngine)
-    engine._runtime = runtime
-
-    async def build(incoming):
-        runtime._chat_history.append(history_item(message))
-        return history_item(incoming)
-
-    engine._build_history_message = AsyncMock(side_effect=build)
+    runtime = object.__new__(MaisakaHeartFlowChatting)
+    runtime._chat_history = []
+    runtime._focus_group = None
+    runtime._is_focus_mode_active_for_current_chat = lambda: False
+    runtime._quote_counter = SimpleNamespace(record=Mock())
+    runtime._emit_monitor_message_sent = Mock()
+    runtime.log_prefix = "synthetic"
+    engine = MaisakaReasoningEngine(runtime)
+    engine._build_history_message = Mock(wraps=engine._build_history_message)
+    if send_first:
+        assert runtime.append_sent_message_to_chat_history(context_message())
     await engine._ingest_messages([message])
+    if not send_first:
+        assert runtime.append_sent_message_to_chat_history(context_message())
     assert len(runtime._chat_history) == 1
-    assert engine._build_history_message.await_count == int(send_during_build)
+    assert runtime._chat_history[0].source_kind == "guided_reply"
+    assert engine._build_history_message.call_count == int(not send_first)
+    runtime._emit_monitor_message_sent.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -306,7 +312,6 @@ async def test_manual_self_message_is_kept_and_marked_as_self_in_context():
     engine._runtime = SimpleNamespace(_chat_history=[], _is_focus_mode_active_for_current_chat=lambda: False)
     message = context_message()
     message.processed_plain_text = "same text"
-    engine._build_message_sequence = AsyncMock(return_value=message.raw_message)
     await engine._ingest_messages([message])
     assert len(engine._runtime._chat_history) == 1
     assert engine._runtime._chat_history[0].source_kind == "guided_reply"
@@ -330,7 +335,7 @@ async def test_restart_restore_projects_one_self_message_without_changing_databa
     runtime._quote_counter = SimpleNamespace(record=Mock())
     runtime._resolve_restored_message_source_kind = lambda _: "guided_reply"
     runtime._reasoning_engine = SimpleNamespace(
-        _build_history_message=AsyncMock(side_effect=lambda message, **_: history_item(message))
+        _build_history_message=Mock(side_effect=lambda message, **_: history_item(message))
     )
     runtime._build_context_restore_reference_message = lambda *_, **__: None
     runtime.log_prefix = "synthetic"

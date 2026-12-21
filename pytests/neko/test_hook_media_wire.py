@@ -19,7 +19,7 @@ import sys
 import pytest
 from PIL import Image
 
-from src.plugin_runtime.protocol.codec import Codec, MsgPackCodec
+from src.plugin_runtime.protocol.codec import MsgPackCodec
 from src.plugin_runtime.protocol.envelope import Envelope, HelloPayload, HelloResponsePayload, MessageType
 from src.plugin_runtime.protocol.errors import ErrorCode, RPCError
 from src.plugin_runtime.protocol.hook_media import (
@@ -368,7 +368,7 @@ def test_wire_and_actual_expanded_32mib_caps_no_new_image_subcaps():
     roundtrip(request([image_item(b"x" * (8 * 1024 * 1024 + 1))]))
 
 
-class LegacyCodec(Codec):
+class LegacyCodec:
     """Use old wire only, simulating a peer that advertises no capability."""
 
     def encode(self, obj):

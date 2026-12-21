@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional, Set
 
 import copy
 import hashlib
+import json
 import os
 import tomllib
 
@@ -19,19 +20,81 @@ def shared_models_path() -> Optional[Path]:
     return Path(value) if value else None
 
 
-def catalog_revision() -> str:
-    path = shared_models_path()
-    return hashlib.sha256(path.read_bytes() if path is not None and path.exists() else b"").hexdigest()
+def read_catalog_bytes(path: Optional[Path]) -> Optional[bytes]:
+    """宿主尚未创建共享目录时，按空目录处理。"""
+    if path is None:
+        return None
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def catalog_revision(content: Optional[bytes]) -> str:
+    return hashlib.sha256(content if content is not None else b"").hexdigest()
+
+
+def task_revision(local: Dict[str, Any]) -> str:
+    """模型目录可跨实例共享，任务分工的版本只取当前实例。"""
+    content = json.dumps(local.get("model_task_config", {}), sort_keys=True).encode("utf-8")
+    return hashlib.sha256(content).hexdigest()
+
+
+def model_reference_changes(
+    previous: Dict[str, Any], updated: Dict[str, Any], renames: Dict[str, str]
+) -> Dict[str, Optional[str]]:
+    """旧名称消失时，仅显式改名的模型迁移引用，其余按删除处理。"""
+    before = {item["name"] for item in previous.get("models", [])}
+    after = {item["name"] for item in updated.get("models", [])}
+    removed = before - after
+    if not renames.keys() <= removed or not set(renames.values()) <= after - before:
+        raise ValueError("模型改名前后的名称与目录变更不一致")
+    return {name: renames.get(name) for name in removed}
+
+
+def update_task_references(data: Dict[str, Any], changes: Dict[str, Optional[str]]) -> None:
+    """保持任务中的模型顺序和重复次数，联网任务引用的是服务名称。"""
+    if not changes:
+        return
+
+    def update(node: Dict[str, Any]) -> None:
+        for key, value in node.items():
+            if key == "model_list" and isinstance(value, list):
+                for index in range(len(value) - 1, -1, -1):
+                    name = value[index]
+                    if name in changes:
+                        if changes[name] is None:
+                            del value[index]
+                        else:
+                            value[index] = changes[name]
+            elif isinstance(value, dict):
+                update(value)
+
+    for task_name, task in data.get("model_task_config", {}).items():
+        if task_name != "web_search":
+            # NEKO: N08 gemini-fallback — 显式改名同步迁移目标；删除保留引用供事务校验拒绝。
+            if task.get("gemini_fallback_mode") == "custom":
+                target = task.get("gemini_fallback_model")
+                if target in changes and changes[target] is not None:
+                    task["gemini_fallback_model"] = changes[target]
+            update(task)
 
 
 def read_catalog(path: Optional[Path] = None) -> Dict[str, Any]:
     path = path if path is not None else shared_models_path()
-    if path is None or not path.exists():
+    return parse_catalog(read_catalog_bytes(path))
+
+
+def parse_catalog(content: Optional[bytes]) -> Dict[str, Any]:
+    """解析指定快照，宿主尚未创建公共目录时使用空目录。"""
+    if content is None:
         return {"api_providers": [], "models": []}
-    with path.open("rb") as stream:
-        data = tomllib.load(stream)
+    data = tomllib.loads(content.decode("utf-8"))
     if data.get("inner", {}).get("version") != CATALOG_VERSION:
         raise ValueError("共享模型目录版本不支持")
+    # 未添加第一项的 TOML 数组表没有对应的键，读取与分节保存共用同一目录。
+    for section in CATALOG_SECTIONS:
+        data.setdefault(section, [])
     return data
 
 
@@ -55,8 +118,6 @@ def read_effective_config(path: Path) -> Dict[str, Any]:
 def extract_bot_model_settings(submitted: Dict[str, Any]) -> Dict[str, Any]:
     """实例文件只保存任务等独立设置，公共模型定义由统一写入服务保存。"""
     result = copy.deepcopy(submitted)
-    # NEKO: N08 gemini-fallback — 实例沿原任务路径保存，退出custom不留下生效目标。
-    normalize_gemini_fallback_settings(result)
     result.pop("_shared_catalog", None)
     result.pop("_warnings", None)
     for section in CATALOG_SECTIONS:
@@ -143,7 +204,7 @@ def missing_references(data: Dict[str, Any]) -> Set[str]:
         if isinstance(node, dict):
             for key, value in node.items():
                 if key == "model_list" and isinstance(value, list):
-                    missing = {name for name in value if name} - models
+                    missing = set(value) - models
                     for name in missing:
                         errors.add(f"任务 {path} 引用的模型 {name} 不存在")
                 else:

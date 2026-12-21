@@ -111,7 +111,7 @@ describe('reasoning process schema v6 migration', () => {
       'first',
       'second',
     ])
-    expect(parseStructuredPrompt('{invalid json')).toBeNull()
+    expect(() => parseStructuredPrompt('{invalid json')).toThrow(SyntaxError)
   })
 })
 
@@ -554,8 +554,8 @@ describe('schema helpers and remaining payload branches', () => {
     expect(migrated?.jargon_learning_calls?.[0].inference_stage).toBe('learn')
     expect(migrated?.jargon_learning_calls?.[1].inference_stage).toBe('stage_3')
 
-    expect(parseStructuredPrompt('   ')).toBeNull()
-    expect(parseStructuredPrompt('[]')).toBeNull()
+    expect(() => parseStructuredPrompt('   ')).toThrow(SyntaxError)
+    expect(() => parseStructuredPrompt('[]')).toThrow('推理过程 JSON 必须是对象')
     expect(
       parseStructuredPrompt(
         JSON.stringify({
@@ -566,5 +566,82 @@ describe('schema helpers and remaining payload branches', () => {
         })
       )?.schema_version
     ).toBe(6)
+  })
+
+  it('preserves distinct multi-attempt snapshots and flags missing legacy snapshots', () => {
+    const withPerAttemptSnapshots = normalizeStructuredPromptPayload({
+      schema_version: 6,
+      request: { kind: 'maisaka.replyer' },
+      request_items: [
+        { item_type: 'UserMessageItem', meta: { item_id: 'req-final' }, parts: [{ type: 'text', text: 'final req' }] },
+      ],
+      output_items: [
+        { item_type: 'AssistantMessageItem', meta: { item_id: 'out-final' }, parts: [{ type: 'text', text: 'final out' }] },
+      ],
+      generation_attempts: [
+        {
+          attempt_id: 'att-1',
+          provider_attempt: 1,
+          status: 'succeeded',
+          request_items: [
+            { item_type: 'UserMessageItem', meta: { item_id: 'req-1' }, parts: [{ type: 'text', text: 'round 1 req' }] },
+          ],
+          output_items: [
+            { item_type: 'AssistantMessageItem', meta: { item_id: 'out-1' }, parts: [{ type: 'text', text: 'round 1 out' }] },
+          ],
+          trace: { response_id: 'resp-1', status: 'completed', output_item_ids: ['out-1'] },
+        },
+        {
+          attempt_id: 'att-2',
+          provider_attempt: 2,
+          status: 'succeeded',
+          request_items: [
+            { item_type: 'UserMessageItem', meta: { item_id: 'req-final' }, parts: [{ type: 'text', text: 'final req' }] },
+          ],
+          output_items: [
+            { item_type: 'AssistantMessageItem', meta: { item_id: 'out-final' }, parts: [{ type: 'text', text: 'final out' }] },
+          ],
+          trace: { response_id: 'resp-2', status: 'completed', output_item_ids: ['out-final'] },
+        },
+      ],
+    })
+
+    expect(withPerAttemptSnapshots?.generation_attempts[0].content_missing).toBeUndefined()
+    expect(withPerAttemptSnapshots?.generation_attempts[1].content_missing).toBeUndefined()
+    expect(withPerAttemptSnapshots?.generation_attempts[0].trace?.response_id).toBe('resp-1')
+    expect(withPerAttemptSnapshots?.generation_attempts[1].trace?.response_id).toBe('resp-2')
+    expect(withPerAttemptSnapshots?.generation_attempts[0].output_items[0].meta.item_id).toBe('out-1')
+
+    const legacyMultiAttempt = normalizeStructuredPromptPayload({
+      schema_version: 6,
+      request_items: [
+        { item_type: 'UserMessageItem', meta: { item_id: 'req-top' }, parts: [{ type: 'text', text: 'top req' }] },
+      ],
+      output_items: [
+        { item_type: 'AssistantMessageItem', meta: { item_id: 'out-top' }, parts: [{ type: 'text', text: 'top out' }] },
+      ],
+      generation_attempts: [
+        { attempt_id: 'legacy-1', status: 'succeeded' },
+        { attempt_id: 'legacy-2', status: 'succeeded' },
+      ],
+    })
+
+    expect(legacyMultiAttempt?.generation_attempts[0].content_missing).toBe(true)
+    expect(legacyMultiAttempt?.generation_attempts[1].content_missing).toBe(true)
+    expect(legacyMultiAttempt?.generation_attempts[0].request_items[0].meta.item_id).toBe('req-top')
+
+    const singleAttemptFallback = normalizeStructuredPromptPayload({
+      schema_version: 6,
+      request_items: [
+        { item_type: 'UserMessageItem', meta: { item_id: 'req-only' }, parts: [{ type: 'text', text: 'only req' }] },
+      ],
+      output_items: [
+        { item_type: 'AssistantMessageItem', meta: { item_id: 'out-only' }, parts: [{ type: 'text', text: 'only out' }] },
+      ],
+      generation_attempts: [{ attempt_id: 'single-1', status: 'succeeded' }],
+    })
+
+    expect(singleAttemptFallback?.generation_attempts[0].content_missing).toBeUndefined()
+    expect(singleAttemptFallback?.generation_attempts[0].output_items[0].meta.item_id).toBe('out-only')
   })
 })

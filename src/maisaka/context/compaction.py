@@ -15,8 +15,9 @@ from src.common.logger import get_logger
 from src.common.prompt_i18n import load_prompt
 from src.config.config import global_config
 from src.llm_models.model_client.base_client import ResponseRequest
-from src.llm_models.request_snapshot import serialize_tool_options_snapshot
 from src.llm_models.payload_content.context_item import ContextItem, ContextItemBuilder, RoleType
+from src.llm_models.request_privacy import request_snapshots_suppressed
+from src.llm_models.request_snapshot import serialize_tool_options_snapshot
 from src.maisaka.display.prompt_cli_renderer import PromptCLIVisualizer
 from src.services.llm_service import LLMServiceClient
 
@@ -208,7 +209,7 @@ def save_compaction_prompt_preview(
 ) -> None:
     """保存压缩输入与输出，沿用终端显示和 WebUI 记录各自的开关。"""
 
-    if not global_config.debug.save_maisaka_reasoning:
+    if not global_config.debug.save_maisaka_reasoning or request_snapshots_suppressed():
         return
     PromptCLIVisualizer.build_prompt_preview_access(
         list(request_messages),

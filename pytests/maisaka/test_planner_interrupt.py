@@ -63,12 +63,12 @@ async def test_pending_messages_interrupt_before_planner_starts(
     if steering:
         for _ in range(2):
             with pytest.raises(ReqAbortException):
-                await engine._run_interruptible_planner()
+                await engine._run_interruptible_planner(preselected_history=([], "test"))
         chat_loop_step.assert_not_awaited()
-    assert await engine._run_interruptible_planner() == "response"
+    assert await engine._run_interruptible_planner(preselected_history=([], "test")) == "response"
     if steering:
         with pytest.raises(ReqAbortException):
-            await engine._run_interruptible_planner()
+            await engine._run_interruptible_planner(preselected_history=([], "test"))
 
     assert runtime._planner_interrupt.request() == "idle"
     set_interrupt_flag.assert_called_with(None)

@@ -16,15 +16,15 @@ permissions:
   contents: read
 
 jobs:
-  build-and-publish:
+  build:
+    if: github.repository == 'Mai-with-u/MaiBot'
     runs-on: ubuntu-24.04
-    environment: webui
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: "pyproject.toml"
@@ -89,7 +89,7 @@ jobs:
           PY
 
       - name: Setup Dashboard (Bun + Cache)
-        uses: ./.github/actions/setup-dashboard
+        uses: ./.github/actions/setup-dashboard # zizmor: ignore[self-repository] -- use the checked-out action or same-revision workflow
 
       - name: Type check dashboard
         working-directory: dashboard
@@ -111,60 +111,44 @@ jobs:
         id: package_version
         run: |
           set -euo pipefail
-
-          rm -rf .webui_dist_pkg
-          mkdir -p .webui_dist_pkg/maibot_dashboard/dist
           BASE_VERSION=$(python3 -c "import json; print(json.load(open('dashboard/package.json', encoding='utf-8'))['version'])")
           TODAY=$(date -u +%Y%m%d)
           WEBUI_VERSION="${BASE_VERSION}.dev${TODAY}${GITHUB_RUN_NUMBER}"
           echo "webui_version=${WEBUI_VERSION}" >> "$GITHUB_OUTPUT"
-          cat > .webui_dist_pkg/pyproject.toml <<EOF
-          [project]
-          name = "maibot-dashboard"
-          version = "${WEBUI_VERSION}"
-          description = "MaiBot WebUI static assets"
-          readme = "README.md"
-          requires-python = ">=3.10"
+          uv run --no-project --with packaging --with tomlkit python .github/scripts/maibot_release.py prepare-webui-pkg \
+            --version "$WEBUI_VERSION" \
+            --dist dashboard/dist \
+            --out .webui_dist_pkg
 
-          [build-system]
-          requires = ["setuptools>=80.9.0", "wheel"]
-          build-backend = "setuptools.build_meta"
-
-          [tool.setuptools]
-          include-package-data = true
-
-          [tool.setuptools.packages.find]
-          where = ["."]
-          include = ["maibot_dashboard"]
-          exclude = ["maibot_dashboard.dist*"]
-
-          [tool.setuptools.package-data]
-          maibot_dashboard = ["dist/**"]
-          EOF
-          cat > .webui_dist_pkg/README.md <<'EOF'
-          # MaiBot WebUI Dist
-
-          该包仅包含 MaiBot WebUI 的前端构建产物（dist）。
-          EOF
-          cat > .webui_dist_pkg/maibot_dashboard/__init__.py <<'EOF'
-          from .resources import get_dist_path
-
-          __all__ = ["get_dist_path"]
-          EOF
-          cat > .webui_dist_pkg/maibot_dashboard/resources.py <<'EOF'
-          from pathlib import Path
-
-          def get_dist_path() -> Path:
-              return Path(__file__).parent / "dist"
-          EOF
-          cp -a dashboard/dist/. .webui_dist_pkg/maibot_dashboard/dist/
-
-      - name: Build and publish
+      - name: Build and validate distributions
         working-directory: .webui_dist_pkg
         env:
           UV_INDEX: https://pypi.org/simple
-          PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
         run: |
-          uv build
-          uvx twine check --strict dist/*
-          uvx twine upload -u __token__ -p "$PYPI_API_TOKEN" dist/*
+          uv build --out-dir ../webui-dist
+          uvx twine check --strict ../webui-dist/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webui-dist
+          path: webui-dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: webui
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: webui-dist
+          path: dist
+      - name: Attest Dashboard wheel and source distribution
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: 'dist/*'
+      - name: Publish Dashboard using PyPI Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

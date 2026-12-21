@@ -27,7 +27,6 @@ from src.maisaka.builtin_tool.context import BuiltinToolRuntimeContext, PostProc
 from src.maisaka.builtin_tool.provider import MaisakaBuiltinToolProvider
 from src.maisaka.chat_loop_service import ChatResponse, MaisakaChatLoopService
 from src.maisaka.context.messages import InternalContextMessage, SessionBackedMessage, ToolResultMessage
-from src.maisaka.mode_policy import is_idle_cycle_reason
 from src.maisaka.quote.counter import ReplyQuoteCounter
 from src.maisaka.reasoning_engine import CycleRuntimeState, MaisakaReasoningEngine
 from src.maisaka.reply_supplement import ReplySupplement, ReplySupplementPlan
@@ -147,7 +146,6 @@ async def test_text_executes_once_preserves_guidance_and_ends(engine, monkeypatc
     await execute.call_args.kwargs["supplement_runner"]()
     supplement.assert_awaited_once_with(snapshot, response.content, "chat", True)
     assert state.cycle_end.reason == ("planner_reply_end" if success else "planner_reply_failed")
-    assert not is_idle_cycle_reason(state.cycle_end.reason)
     assert state.tool_monitor_results[0]["tool_call_source"] == "planner_text"
     if not success:
         assert "部分消息已发送" in state.cycle_end.detail

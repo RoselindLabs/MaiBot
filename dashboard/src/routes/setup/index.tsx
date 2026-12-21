@@ -1,11 +1,12 @@
 import { useNavigate } from '@tanstack/react-router'
 import { ArrowRight, CheckCircle2, Globe, Monitor, Moon, Sun } from 'lucide-react'
-import { useContext, useEffect, useEffectEvent, useLayoutEffect, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HostSetup } from '@/host/HostSetup'
 import { useHostRuntime } from '@/host/state'
 import { DashboardStylePicker } from '@/components/dashboard-style-picker'
 import { useTheme } from '@/components/use-theme'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { SegmentedControl } from '@/components/ui/management'
 import { Label } from '@/components/ui/label'
@@ -29,6 +30,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
+import {
+  LANGUAGE_CODES,
+  LANGUAGE_NAMES,
+  resolveLanguageCode,
+} from '@/components/layout/language-options'
 import { findTemplateByBaseUrl } from '@/routes/config/providerTemplates'
 import { APP_NAME } from '@/lib/version'
 import { useToast } from '@/hooks/use-toast'
@@ -55,17 +61,14 @@ import {
   PersonalityPresetSelect,
 } from './StepForms'
 import {
-  loadBotBasicConfig,
-  loadBasicSetupConfig,
+  loadSetupBotConfig,
   loadSetupStatus,
-  loadPersonalityConfig,
   loadApiProviderSetupConfig,
   loadModelSetupConfig,
   saveBotBasicConfig,
   saveBasicSetupConfig,
   saveDesktopPetEnabled,
   savePersonalityConfig,
-  saveApiProviderSetupConfig,
   saveModelSetupConfig,
   completeSetup,
   fetchSetupModels,
@@ -79,13 +82,6 @@ import { PERSONALITY_MODES, readSetupDraft, writeSetupDraft } from './draft'
 import type { PersonalityMode } from './draft'
 
 const MODEL_FETCH_MAX_ATTEMPTS = 3
-const LANGUAGE_CODES = ['zh', 'en', 'ja', 'ko'] as const
-const LANGUAGE_NAMES: Record<(typeof LANGUAGE_CODES)[number], string> = {
-  zh: '中文',
-  en: 'English',
-  ja: '日本語',
-  ko: '한국어',
-}
 
 export function SetupPage() {
   const { host, selected_bot_id } = useHostRuntime()
@@ -116,25 +112,17 @@ function SetupPageContent({ draftKey }: { draftKey: string }) {
   const { toast } = useToast()
   const { theme, setTheme, themeConfig, updateThemeConfig } = useTheme()
   const setDashboardStylePreview = useContext(DashboardStylePreviewContext)
-  const currentLang = i18nInstance.resolvedLanguage || i18nInstance.language || 'zh'
+  const currentLang = resolveLanguageCode(i18nInstance.resolvedLanguage || i18nInstance.language)
   const createDefaultPersonalityConfig = (): PersonalityConfig => ({
     personality: t('setupPage.defaults.personality.personality'),
     behavior_style: t('setupPage.defaults.personality.behaviorStyle'),
     reply_style: t('setupPage.defaults.personality.replyStyle'),
-    multiple_reply_style: [
-      t('setupPage.defaults.personality.multipleReplyStyles.plain'),
-      t('setupPage.defaults.personality.multipleReplyStyles.shortText'),
-      t('setupPage.defaults.personality.multipleReplyStyles.shortSymbol'),
-      t('setupPage.defaults.personality.multipleReplyStyles.translation'),
-    ],
-    multiple_probability: 0.2,
   })
   const [activeStep, setActiveStep] = useState('nickname')
   const [transitionDirection, setTransitionDirection] = useState<1 | -1>(1)
   const [isCompleting, setIsCompleting] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
-  const [isLoading, setIsLoading] = useState(true)
-  const [draftReady, setDraftReady] = useState(false)
+  const [setupState, setSetupState] = useState<'loading' | 'ready' | 'complete' | Error>('loading')
   const [requiresCustomToken, setRequiresCustomToken] = useState(false)
   const [customToken, setCustomToken] = useState('')
   const [customTokenConfirmation, setCustomTokenConfirmation] = useState('')
@@ -145,19 +133,10 @@ function SetupPageContent({ draftKey }: { draftKey: string }) {
   const [needsApiKey, setNeedsApiKey] = useState(false)
   const [resumeModelStep, setResumeModelStep] = useState<SetupModelRole | null>(null)
 
-  // 步骤1：Bot基础信息
-  const [botBasic, setBotBasic] = useState<BotBasicConfig>({
-    platform: '',
-    qq_account: '',
-    platforms: [],
-    nickname: '',
-    alias_names: [],
-  })
+  // 步骤1：昵称
+  const [botBasic, setBotBasic] = useState<BotBasicConfig>({ nickname: '' })
 
   // 步骤2：人格配置
-  const [personality, setPersonality] = useState<PersonalityConfig>(() =>
-    createDefaultPersonalityConfig()
-  )
   const [personalityMode, setPersonalityMode] = useState<PersonalityMode | null>(null)
   const [personalityDrafts, setPersonalityDrafts] = useState<
     Partial<Record<PersonalityMode, PersonalityConfig>>
@@ -171,18 +150,14 @@ function SetupPageContent({ draftKey }: { draftKey: string }) {
 
   const choosePersonalityMode = (mode: PersonalityMode) => {
     if (mode === 'template') {
-      const { personality: traits, behavior_style, reply_style } = createDefaultPersonalityConfig()
-      setPersonalityTemplate(
-        (template) =>
-          template ?? { ...personality, personality: traits, behavior_style, reply_style }
-      )
+      setPersonalityTemplate((template) => template ?? createDefaultPersonalityConfig())
     } else {
       setPersonalityDrafts((drafts) =>
         drafts.manual
           ? drafts
           : {
               ...drafts,
-              manual: { ...personality, personality: '', behavior_style: '', reply_style: '' },
+              manual: { personality: '', behavior_style: '', reply_style: '' },
             }
       )
     }
@@ -379,8 +354,7 @@ function SetupPageContent({ draftKey }: { draftKey: string }) {
     updateTest({ status: 'testing' })
     let name: string
     try {
-      await saveApiProviderSetupConfig(apiProviderSetup)
-      const names = await saveModelSetupConfig(modelSetup, apiProviderSetup.provider_name, role)
+      const names = await saveModelSetupConfig(modelSetup, apiProviderSetup, role)
       name = names[role]
     } catch (saveError) {
       updateTest({
@@ -413,42 +387,30 @@ function SetupPageContent({ draftKey }: { draftKey: string }) {
     }
   }
 
-  const showLoadError = useEffectEvent((error: unknown) => {
-    toast({
-      title: t('setupPage.toast.loadFailedTitle'),
-      description:
-        error instanceof Error ? error.message : t('setupPage.toast.loadFailedDescription'),
-      variant: 'destructive',
-    })
-  })
-
   // 加载现有配置
   useEffect(() => {
+    if (setupState !== 'loading') return
     let cancelled = false
     const loadConfigs = async () => {
       try {
         // 并行加载所有配置
-        const [setupStatus, bot, personality, apiProvider, model, basic] = await Promise.all([
+        const [setupStatus, bot, apiProvider, model] = await Promise.all([
           loadSetupStatus(),
-          loadBotBasicConfig(),
-          loadPersonalityConfig(),
+          loadSetupBotConfig(),
           loadApiProviderSetupConfig(),
           loadModelSetupConfig(),
-          loadBasicSetupConfig(),
         ])
         if (cancelled) return
 
         const draft = readSetupDraft(draftKey)
 
         setRequiresCustomToken(setupStatus.requires_custom_token)
-        setBotBasic(draft?.botBasic ?? bot)
-        setPersonality(personality)
+        setBotBasic({ nickname: draft?.botBasic.nickname ?? bot.nickname })
         setApiProviderSetup(draft ? { ...draft.provider, api_key: '' } : apiProvider)
         setModelSetup(draft?.modelSetup ?? applyDeepSeekDefaults(model, apiProvider.base_url))
         setBasicSettings({
-          ...basic,
-          inevitable_at_reply:
-            draft?.basicSettings?.inevitable_at_reply ?? basic.inevitable_at_reply,
+          desktop_pet_enabled: bot.desktop_pet_enabled,
+          inevitable_at_reply: draft?.basicSettings?.inevitable_at_reply ?? bot.inevitable_at_reply,
         })
         if (draft) {
           const { stepId, needsApiKey } = draft
@@ -471,11 +433,9 @@ function SetupPageContent({ draftKey }: { draftKey: string }) {
           setDashboardStyleDraft(draft.dashboardStyleDraft)
           setChatPlatformId(draft.chatPlatformId ?? null)
         }
-        setDraftReady(true)
+        setSetupState('ready')
       } catch (error) {
-        if (!cancelled) showLoadError(error)
-      } finally {
-        if (!cancelled) setIsLoading(false)
+        if (!cancelled) setSetupState(error instanceof Error ? error : new Error(String(error)))
       }
     }
 
@@ -483,10 +443,10 @@ function SetupPageContent({ draftKey }: { draftKey: string }) {
     return () => {
       cancelled = true
     }
-  }, [draftKey])
+  }, [draftKey, setupState])
 
   useEffect(() => {
-    if (!draftReady) return
+    if (setupState !== 'ready') return
     writeSetupDraft(draftKey, {
       stepId: resumeModelStep ?? activeStep,
       botBasic,
@@ -514,7 +474,7 @@ function SetupPageContent({ draftKey }: { draftKey: string }) {
     dashboardStyleDraft,
     desktopPetDraft,
     draftKey,
-    draftReady,
+    setupState,
     modelSetup,
     needsApiKey,
     personalityDrafts,
@@ -543,8 +503,7 @@ function SetupPageContent({ draftKey }: { draftKey: string }) {
         case 'chat-platform':
           return true
         case 'planner':
-          await saveApiProviderSetupConfig(apiProviderSetup)
-          await saveModelSetupConfig(modelSetup, apiProviderSetup.provider_name)
+          await saveModelSetupConfig(modelSetup, apiProviderSetup)
           break
         case 'group-replies': {
           if (!basicSettings) throw new Error(t('setupPage.errors.loadBot'))
@@ -717,6 +676,12 @@ function SetupPageContent({ draftKey }: { draftKey: string }) {
     setResumeModelStep(null)
   }
 
+  const finishSetup = async () => {
+    await completeSetup()
+    setSetupState('complete')
+    writeSetupDraft(draftKey, null)
+  }
+
   const handleComplete = async () => {
     setIsCompleting(true)
 
@@ -746,9 +711,7 @@ function SetupPageContent({ draftKey }: { draftKey: string }) {
         }
       }
 
-      await completeSetup()
-      setDraftReady(false)
-      writeSetupDraft(draftKey, null)
+      await finishSetup()
 
       if (dashboardStyleDraft !== null) {
         updateThemeConfig({ dashboardStyle: dashboardStyleDraft })
@@ -785,9 +748,7 @@ function SetupPageContent({ draftKey }: { draftKey: string }) {
 
   const handleSkip = async () => {
     try {
-      await completeSetup()
-      setDraftReady(false)
-      writeSetupDraft(draftKey, null)
+      await finishSetup()
       navigate({ to: '/' })
     } catch (error) {
       toast({
@@ -797,6 +758,8 @@ function SetupPageContent({ draftKey }: { draftKey: string }) {
       })
     }
   }
+
+  if (setupState === 'complete') return null
 
   // 渲染当前步骤的表单
   const renderStepForm = () => {
@@ -1006,7 +969,7 @@ function SetupPageContent({ draftKey }: { draftKey: string }) {
     <div className="relative flex h-full min-h-screen flex-col overflow-x-hidden overflow-y-auto px-4">
       {/* 向导操作与语言切换 */}
       <div className="flex items-center justify-end gap-2 pt-3">
-        {!isLoading && (
+        {setupState === 'ready' && (
           <AlertDialog>
             <AlertDialogTrigger asChild>
               <Button
@@ -1039,10 +1002,7 @@ function SetupPageContent({ draftKey }: { draftKey: string }) {
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="sm" className="gap-2">
               <Globe className="h-4 w-4" />
-              <span className="hidden text-xs sm:inline">
-                {LANGUAGE_NAMES[currentLang.split('-')[0] as (typeof LANGUAGE_CODES)[number]] ??
-                  currentLang}
-              </span>
+              <span className="hidden text-xs sm:inline">{LANGUAGE_NAMES[currentLang]}</span>
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
@@ -1052,10 +1012,10 @@ function SetupPageContent({ draftKey }: { draftKey: string }) {
                 onClick={() => i18nInstance.changeLanguage(code)}
                 className={cn(
                   'cursor-pointer',
-                  currentLang.split('-')[0] === code && 'text-primary font-semibold'
+                  currentLang === code && 'text-primary font-semibold'
                 )}
               >
-                {currentLang.split('-')[0] === code && <span className="mr-2">✓</span>}
+                {currentLang === code && <span className="mr-2">✓</span>}
                 {LANGUAGE_NAMES[code]}
               </DropdownMenuItem>
             ))}
@@ -1064,7 +1024,15 @@ function SetupPageContent({ draftKey }: { draftKey: string }) {
       </div>
 
       {/* 加载状态 */}
-      {isLoading ? (
+      {setupState instanceof Error ? (
+        <div className="m-auto flex w-full max-w-md flex-col items-center gap-4">
+          <Alert variant="destructive">
+            <AlertTitle>{t('setupPage.toast.loadFailedTitle')}</AlertTitle>
+            <AlertDescription>{setupState.message}</AlertDescription>
+          </Alert>
+          <Button onClick={() => setSetupState('loading')}>{t('common.retry')}</Button>
+        </div>
+      ) : setupState === 'loading' ? (
         <div className="relative z-10 flex flex-1 flex-col items-center justify-center text-center">
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center">
             <div className="border-primary h-12 w-12 animate-spin rounded-full border-4 border-t-transparent" />

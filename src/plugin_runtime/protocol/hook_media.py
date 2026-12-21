@@ -14,7 +14,7 @@ import base64
 import binascii
 import hashlib
 
-from .codec import Codec
+from .codec import MsgPackCodec
 from .envelope import Envelope
 from ..transport.base import MAX_FRAME_SIZE
 
@@ -98,7 +98,7 @@ def _canonical(text: Any) -> bytes | None:
     return raw if base64.b64encode(raw).decode("ascii") == text else None
 
 
-def encode_frame(codec: Codec, envelope: Envelope, enabled: bool,
+def encode_frame(codec: MsgPackCodec, envelope: Envelope, enabled: bool,
                  context: HookContext | None = None) -> bytes:
     """CPU work: callers run this off their event loop, under send backpressure."""
     raw = envelope.model_dump()
@@ -144,7 +144,7 @@ def encode_frame(codec: Codec, envelope: Envelope, enabled: bool,
     return projected if len(projected) < len(ordinary) and len(projected) <= MAX_FRAME_SIZE else ordinary
 
 
-def decode_frame(codec: Codec, data: bytes, enabled: bool, *,
+def decode_frame(codec: MsgPackCodec, data: bytes, enabled: bool, *,
                  incoming_requests: bool, pending: Mapping[int, HookContext] | None = None) -> Envelope:
     """Restore before dispatch; response contexts come ONLY from local pending calls."""
     header = None

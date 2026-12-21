@@ -7,7 +7,7 @@ import type { SubagentTaskInfo } from './use-maisaka-monitor'
 
 const { tasks } = vi.hoisted(() => ({ tasks: [] as SubagentTaskInfo[] }))
 vi.mock('./use-maisaka-monitor', () => ({
-  useMaisakaMonitorSession: () => ({ subagentTasks: tasks }),
+  useSubagentTasks: () => tasks,
 }))
 
 it('同名任务和调用从成员工具卡定位到正确任务，并保留成员名称', () => {

@@ -8,6 +8,7 @@ import pytest
 
 from src.config.config import global_config
 from src.maisaka import reasoning_engine as engine_module
+from src.maisaka.chat_loop_service import MaisakaChatLoopService
 from src.maisaka.reasoning_engine import MaisakaReasoningEngine, TurnStartContext
 from src.maisaka.runtime import MaisakaHeartFlowChatting, PlannerInterruptController
 from pytests.maisaka.test_planner_text_reply import _response
@@ -36,6 +37,7 @@ class LoopHarness:
             _STATE_WAIT="wait",
             _planner_interrupt=PlannerInterruptController(),
             _chat_history=[],
+            chat_stream=SimpleNamespace(is_group_session=False),
             desktop_screen_observations=tuple,
             message_cache=[],
             _max_context_size=100,
@@ -56,6 +58,7 @@ class LoopHarness:
             _log_internal_loop_cancelled=Mock(),
         )
         self.runtime._chat_loop_service = SimpleNamespace(
+            select_llm_context_messages=MaisakaChatLoopService.select_llm_context_messages,
             set_interrupt_flag=Mock(),
             chat_loop_step=self.model,
         )
@@ -93,13 +96,15 @@ class LoopHarness:
         self.pending.append(message)
         MaisakaHeartFlowChatting._request_planner_interrupt_for_message(self.runtime, message)
 
-    async def prepare(self, *, selected_history=None):
+    async def prepare(self, state, *, selected_history):
+        self.selected_history = selected_history
         self.preparations += 1
         if self.preparation_race:
             self.message(f"prepare-{self.preparations}")
         return [], ""
 
     async def model(self, *args, **kwargs):
+        assert kwargs["preselected_history"][0] is self.selected_history
         self.children.append(asyncio.current_task())
         release = asyncio.Event()
         self.started.put_nowait(release)

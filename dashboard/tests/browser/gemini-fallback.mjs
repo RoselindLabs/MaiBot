@@ -14,6 +14,7 @@ try {
   for (const width of [1440, 390]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce' })
     let config = {
+      _shared_catalog: { revision: 'catalog-1' }, _task_revision: 'tasks-1',
       models: [model('Gemini 测试'), model('备用生成模型'), model('未分配模型'), model('嵌入模型', 'embedding')],
       api_providers: [{ name: 'fixture', base_url: 'https://fixture.invalid', api_key: '', client_type: 'gemini' }],
       model_task_config: { replyer: { model_list: ['Gemini 测试', '备用生成模型', '嵌入模型'] }, planner: { model_list: [] }, utils: { model_list: [] }, embedding: { model_list: ['嵌入模型'] } },
@@ -28,11 +29,13 @@ try {
       if (url.pathname.endsWith('/schema/model')) return reply({ schema: { nested: {} } })
       if (url.pathname.endsWith('/model/versions')) return reply({ active_version: null, versions: [] })
       if (url.pathname.endsWith('/model') && route.request().method() === 'GET') return reply({ config })
-      if (url.pathname.endsWith('/model/section/model_task_config') && route.request().method() === 'POST') {
-        const tasks = route.request().postDataJSON()
+      if (url.pathname.endsWith('/model') && route.request().method() === 'POST') {
+        const { model_task_config: tasks, _task_revision } = route.request().postDataJSON()
+        expect(_task_revision).toBe(config._task_revision)
+        expect(url.searchParams.get('catalog_revision')).toBe(config._shared_catalog.revision)
         writes.push(structuredClone(tasks))
-        config = { ...config, model_task_config: tasks }
-        return reply({ success: true })
+        config = { ...config, model_task_config: tasks, _task_revision: `tasks-${writes.length + 1}` }
+        return reply({ success: true, task_revision: config._task_revision, catalog_revision: config._shared_catalog.revision })
       }
       throw new Error(`Unexpected synthetic API: ${route.request().method()} ${url.pathname}`)
     })
