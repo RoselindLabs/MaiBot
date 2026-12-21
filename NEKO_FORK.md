@@ -26,10 +26,10 @@
 | --- | --- |
 | 上游基线 | [正式 v1.5.0](https://github.com/Mai-with-u/MaiBot/releases/tag/v1.5.0)／`63208b6c22e29d8a2918e9624ab1ee3222bbcee7` |
 | 源码状态 | [1.5.0 合并与验证](docs/NEKO_HISTORY.md#integration-150)；维护 HEAD 由 Git 读取 |
-| 已部署业务修订 | 1.4.10／`d24ebd834df173324e73b8b874ad85a89758caae`；[N11 动作补判 20 秒上线](docs/NEKO_HISTORY.md#judge-1410) · [首次升级与验收](docs/NEKO_HISTORY.md#release-1410) |
+| 已部署业务修订 | 1.5.0／`79bb23c855f36d13214fde0136ad96cc5d38f95a`；[上线与回退边界](docs/NEKO_HISTORY.md#release-150) |
 | 源码锁定依赖 | SDK 2.24.0、Dashboard 1.10.12；上游 `maibot-release-cli` 0.1.0 为本地开发组依赖 |
 | 源码配置结构 | `src/config/versions.py` 主配置 8.16.52（官方 8.16.51）、模型任务 1.17.32（官方 1.17.31）、公共模型目录 3.0.0 |
-| 库版本 | 目标主库 63 → 64、记忆元库 31 → 34；源码合并未迁移生产数据 |
+| 库版本 | 主库 64、记忆元库 34；回退到 1.4.10 必须配套恢复原主库 63 和记忆元库 31 |
 | 适配器 | 无 SnowLuma 或外置 Telegram 配套升版要求；N17 仍撤回 |
 
 <a id="本版合并决定"></a>

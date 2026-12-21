@@ -8,7 +8,7 @@
 
 | 版本 | 集成与发布 | 当批变更与迁移 |
 | --- | --- | --- |
-| 1.5.0 | [源码集成](#integration-150) | [合并决定](../NEKO_FORK.md#本版合并决定) |
+| 1.5.0 | [源码集成](#integration-150) · [生产上线](#release-150) | [合并决定](../NEKO_FORK.md#本版合并决定) |
 | 1.4.10 | [源码与验证](#integration-1410) · [生产上线](#release-1410) | [合并决定](#1410-合并决定) · [N11 动作补判 20 秒](#judge-1410) |
 | 1.4.9 | [合并决定](#decisions-149) · [上线](#release-149) | [N24 缓存统计](#gemini-cache-usage) · [N12 搜索摘录](#n12-web-excerpts-release) · [N21 工具发现](#n21-focus-discovery-rejection) |
 | 1.4.8 | [合并决定](#decisions-148) · [上线](#release-148) | 原生语音、会话查看频率与 Worker 就绪判定 |
@@ -19,12 +19,19 @@
 
 跨版本查阅：[来源演进](#patch-evolution) · [验证历史](#verification-history) · [现行发布流程](../NEKO_FORK.md#发布与迁移边界)
 
+<a id="release-150"></a>
+## 2026-12-21：1.5.0 生产上线
+
+- `79bb23c855f36d13214fde0136ad96cc5d38f95a` 的 [Windows、Linux 合同及汇总门禁](https://github.com/RoselindLabs/MaiBot/actions/runs/50724899774)全部通过。使用同一源码树的 345 个 Dashboard 文件，核对 66 项来源摘要和在线首页哈希。
+- 首次切换在启动前因模型任务浮点字段的等值类型变化中止，恢复原目录并确认旧 Worker 和插件状态。仅接受 `temperature`、`hard_timeout` 从整数到精确等值浮点的转换后，从最新停写副本重新迁移。
+- 北京时间 12:13:22 Worker 就绪，成功窗口停写至就绪 81.37 秒。主库 63 → 64、记忆元库 31 → 34，完整性检查、消息与人物计数、插件启停和模型分配校验通过。回退需使用 `d24ebd834` 配套的停写数据与旧环境，保留切换后新增业务记录。未试发 QQ 或调用真实模型。
+
 <a id="integration-150"></a>
 ## 2026-12-21：1.5.0 源码合并
 
 - 合并官方 `63208b6c2`，保留维护历史。原生成器基类的合同迁到 `maisaka_generator.py`，新增 `src/config/versions.py` 和 `src/host/config.py` 登记，共 66 项。归档 23 个官方工作流，仅保留 `neko-ci.yml` 活动。
-- 主库新增图片原件缺失时间，记忆元库升级至 34。此次只集成源码，未运行生产迁移或切换实例。
-- Windows Python 3.12.14、SDK 2.24.0、固定 TTS 夹具下标准门禁 960 项通过，另测 Planner 打断与私密画面隔离 12 项通过。维护脚本及测试 Ruff 检查通过。Dashboard 冻结安装后模型、导入和监控 25 个文件共 381 项通过，生产构建成功；未执行 Linux CI 或浏览器实测。
+- 主库新增图片原件缺失时间，记忆元库升级至 34。源码验证与随后获授权的[生产切换](#release-150)分开记录。
+- Windows Python 3.12.14、SDK 2.24.0、固定 TTS 夹具下标准门禁 960 项通过，另测 Planner 打断与私密画面隔离 12 项通过。维护脚本及测试 Ruff 检查通过。Dashboard 冻结安装后模型、导入和监控 25 个文件共 381 项通过，生产构建成功；未做浏览器实测。
 
 <a id="judge-1410"></a>
 ## 2026-12-12：N11 Planner 动作补判延长至 20 秒
