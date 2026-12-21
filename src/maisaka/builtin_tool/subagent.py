@@ -403,7 +403,12 @@ async def handle_tool(
     }
     if web_tools.get("neko_web_search") in granted_specs:
         snapshot = web_tools.get("neko_web_text")
-        if snapshot is not None and _is_grantable(snapshot) and snapshot not in granted_specs:
+        if (
+            snapshot is not None
+            and _is_grantable(snapshot)
+            and snapshot not in granted_specs
+            and (context is None or context.matches_planned_tool(snapshot, invocation.call_id))
+        ):
             granted_specs.append(snapshot)
 
     granted_tool_names = sorted(tool_spec.name for tool_spec in granted_specs)

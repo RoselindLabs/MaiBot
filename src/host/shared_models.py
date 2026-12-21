@@ -92,6 +92,8 @@ def _prepare_bot_configs(
         if new_errors:
             raise ValueError(f"{bot.name}: {'；'.join(sorted(new_errors))}")
         if not is_selected and updated != local:
+            # NEKO: N08 gemini-fallback — 仅在联动写回时补齐默认策略并清空非 custom 残留。
+            normalize_gemini_fallback_settings(current)
             files[local_path] = tomlkit.dumps(current)
     warnings = model_config_warnings(merge_catalog(selected.unwrap(), catalog))
     return files, task_revision(selected), warnings

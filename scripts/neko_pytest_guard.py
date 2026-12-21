@@ -15,6 +15,8 @@ REQUIRED = {
     "pytests/maisaka/test_context_token_limit.py",
     "pytests/maisaka/test_tool_discovery.py",
     "pytests/maisaka/test_planner_action_judge.py",
+    "pytests/test_files_mcp_agent_focus_perf.py",
+    "pytests/A_memorix_test/test_metadata_schema_fingerprint_migration.py",
     "pytests/maisaka/test_view_frequency.py",
     "pytests/maisaka/test_wait_turn_lifecycle.py",
     "pytests/llm_models/test_tts_reply.py",

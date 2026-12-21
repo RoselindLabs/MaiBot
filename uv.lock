@@ -1004,10 +1004,10 @@ dev = [
 [[package]]
 name = "maibot-dashboard"
 version = "1.10.12"
-source = { registry = "https://mirrors.aliyun.com/pypi/simple" }
-sdist = { url = "https://mirrors.aliyun.com/pypi/packages/21/d0/4b14c5b189f6d1f677e170cba44270c02d4ed09e233a6f6be972406dd71e/maibot_dashboard-1.10.12.tar.gz", hash = "sha256:34e0634a6eb71fe7e5cada0cb47db6481206c0bc604282fe393197d60866c129" }
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/21/d0/4b14c5b189f6d1f677e170cba44270c02d4ed09e233a6f6be972406dd71e/maibot_dashboard-1.10.12.tar.gz", hash = "sha256:34e0634a6eb71fe7e5cada0cb47db6481206c0bc604282fe393197d60866c129" }
 wheels = [
-    { url = "https://mirrors.aliyun.com/pypi/packages/b8/a8/8d5a3499665f22e9ec5a533f277e23702c94a7e1bfa3c6ff1b1abee21ecf/maibot_dashboard-1.10.12-py3-none-any.whl", hash = "sha256:00a0424bade293e4cfc74aa1f8b1282188074d5acdaa19bac68c1331ecffcd8b" },
+    { url = "https://files.pythonhosted.org/packages/b8/a8/8d5a3499665f22e9ec5a533f277e23702c94a7e1bfa3c6ff1b1abee21ecf/maibot_dashboard-1.10.12-py3-none-any.whl", hash = "sha256:00a0424bade293e4cfc74aa1f8b1282188074d5acdaa19bac68c1331ecffcd8b" },
 ]
 
 [[package]]

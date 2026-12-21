@@ -187,6 +187,7 @@ def test_disabled_desktop_pet_skips_todo_scan(monkeypatch: pytest.MonkeyPatch) -
 def test_pet_status_distinguishes_broken_schedules_from_empty(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(global_config.capabilities, "chat_schedules", True)
     state = {"enabled": True, "ready": True, "bubble": "你好"}
     monkeypatch.setattr(desktop_pet_service, "status", lambda: state)
     monkeypatch.setattr(desktop_pet, "schedules_directory", lambda: tmp_path)

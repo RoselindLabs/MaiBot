@@ -27,9 +27,10 @@
     "src/config/shared_models.py": "3cdf5b4d441db9d5d29c0b4da7fab51f4b3605a9709e0d9174631ad261c419d3",
     "src/config/versions.py": "44afe0c722fb847d74a18dee7f02d0dc2e4f5489e30c5f0e580b2f7722cab04e",
     "src/emoji_system/emoji_manager.py": "43fee1648ef729ed44dc2c4763912ff41f27a87b536d091054b2ffb941ff7fe4",
+    "src/host/config.py": "03470c7bed3bac595b50fbf3469d8948fdadbfd9f6736017832657c0c1abce46",
     "src/host/proxy.py": "9010b425d4e69f44a730d97ca98ab16697a96f27b01596f250756ad50ed344c2",
     "src/host/sessions.py": "c147f2e1f80f73fe6fc373bc446e0d282a4e01981c8047a0c07b7ce5a5ad4763",
-    "src/host/shared_models.py": "8d02c00f4bbafc46242ad47202ab41cda08a4446e8fb34f68aa62584bdb3e9df",
+    "src/host/shared_models.py": "d7c94db1a8bd19879f9b726241be4c19f8a6cd67d133c6b2ec4ea21e743219e8",
     "src/host/webui.py": "20a0647ec97c5da379059bc4b140b9e5cbd8570cff8731fe14accff8be26604d",
     "src/llm_models/exceptions.py": "994d20cd687ffe99945e7b524e55b1bd9fe4b3cc660859304969a7e765a393d3",
     "src/llm_models/gemini_failure_diagnostics.py": "23e43b52a6524f4e6f815e9e699fbd985b9238e54dba24a1da02085b0e0be68e",
@@ -41,13 +42,13 @@
     "src/llm_models/utils_model.py": "95894832d4f14040646bc7ae74ca79e87662109def98f32285ee1196cc1df3ed",
     "src/maisaka/builtin_tool/__init__.py": "1460e2f28b2e346a44608752507b73653b2d5189c31bcd37a280d5f2c38668a7",
     "src/maisaka/builtin_tool/reply.py": "ba331a988aab71a302853fb2eeb750982c7abd4501055855c7c509170a034ca0",
-    "src/maisaka/builtin_tool/subagent.py": "860bea3dab151f205424933398330ab2c46d6fb8e0a67e5c272df883c73ac842",
+    "src/maisaka/builtin_tool/subagent.py": "3d5ffb9141a5b2b66f0c7c8fc63119651843b5a34fddca55c2922f83254c640c",
     "src/maisaka/builtin_tool/tool_search.py": "5b33b4e44fc35f1d9ab1b6c19de26e3bf200708bd05d93a9ba8b24e19fce420e",
-    "src/maisaka/chat_loop_service.py": "8598ae27caeff25dd25a4487c26b1b69f19a549db9c0aedb0e940adfdc71e6ff",
+    "src/maisaka/chat_loop_service.py": "354aa97767284cc7820ed8d1f3bfa3df4c59b32186b097b50cd1a341a3be638b",
     "src/maisaka/context/compaction.py": "52e357bdc757b8c5872acf0c94b0cee31c8ccb621b90ce96f2e486bf43b599ba",
     "src/maisaka/context/history.py": "4c78f5da86e956d026e0f0daf4d8687be891725380a782951ba80bbac646a6f9",
     "src/maisaka/context/internal_pressure.py": "d916faa0ebc5610c8b49f642617f042fe410b1bc5c21f4676a69d0af94c4f919",
-    "src/maisaka/focus/context.py": "1bc8ccdddd3ab117ea69ad94d9fd2e123f31cb32d47796c5edede815cb3f2577",
+    "src/maisaka/focus/context.py": "817e1fe7f95270613f23ee4b8de53847f9c756e911557b852d574584b2a9e25f",
     "src/maisaka/focus/group_runtime.py": "c6b548289b01746e6afbcfe32271e60f0828ac63701144257d5916113055ed2e",
     "src/maisaka/focus/tools.py": "120b2e6e90a9edadb9694aa0b38f914b06c7f795b2f30ceae8f2ccf23ec286f6",
     "src/maisaka/memory/heuristic_injector.py": "5839fff2b367d4225c78ad6d48ebbdbf0f5acad414145c702d2699c5fcae7879",
@@ -73,6 +74,6 @@
     "src/webui/routers/config.py": "d9eba167df05985c37afa2b135ab2e0dd59a06b27b1e9bb601b04730798fc0a3",
     "src/webui/routers/websocket/unified.py": "1f82617331c502d67b7a38bc150137c2a89af7bb189ce92ad315adbb661e57c3",
     "src/webui/services/ai_search_agent.py": "d3be57239eab71d1532633af9a712ab20e0b42b6c4c70748e4c3100f6e97ab21",
-    "uv.lock": "4a897567f4a09ccdc0a0d80479efc149608fde6173a535b973ddb63d8b230fa1"
+    "uv.lock": "1b80d8ffaa041e41da17403410f316bd3c5e896f88f3228e6d37aacf7dde032b"
   }
 }

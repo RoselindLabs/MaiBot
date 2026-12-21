@@ -9,7 +9,7 @@ import pytest
 from sqlmodel import Session, create_engine
 
 from src.common.database.database_model import MaisakaMonitorEventRecord
-from src.core.tooling import ToolAnnotation, ToolAvailabilityContext, ToolInvocation, ToolSpec
+from src.core.tooling import ToolAnnotation, ToolAvailabilityContext, ToolExecutionContext, ToolInvocation, ToolSpec
 from src.maisaka.builtin_tool import subagent
 from src.maisaka.builtin_tool.context import BuiltinToolRuntimeContext
 from src.maisaka.monitor import event_store, events
@@ -151,7 +151,7 @@ async def test_real_dispatch_keeps_member_execution_and_captured_scope(ledger, m
 
     runtime.run_sub_agent = model
     engine = SimpleNamespace(
-        _build_tool_availability_context=lambda: None, _build_tool_execution_context=lambda task: None
+        _build_tool_availability_context=lambda: None, _build_tool_execution_context=lambda task: ToolExecutionContext()
     )
     ctx = BuiltinToolRuntimeContext(engine, runtime)
     invocation = ToolInvocation(
@@ -162,7 +162,7 @@ async def test_real_dispatch_keeps_member_execution_and_captured_scope(ledger, m
     )
     result = await subagent.handle_tool(ctx, invocation)
     assert result.success
-    await pending.wait()
+    await asyncio.wait_for(pending.wait(), 2)
     runtime._focus_group = SimpleNamespace(scope_id="group:moved")
     if outcome == "stopped":
         stopped = await subagent.handle_stop_tool(
@@ -192,7 +192,7 @@ async def test_real_dispatch_keeps_member_execution_and_captured_scope(ledger, m
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "case", ["ordinary", "focus_alias", "explicit", "unavailable", "destructive", "foreign", "other"]
+    "case", ["ordinary", "focus_alias", "explicit", "unavailable", "destructive", "foreign", "other", "unplanned"]
 )
 async def test_search_dispatch_grants_only_the_available_snapshot_reader(monkeypatch, case):
     search_name, text_name = "neko_web_search", "neko_web_text"
@@ -228,14 +228,17 @@ async def test_search_dispatch_grants_only_the_available_snapshot_reader(monkeyp
         deliver_subagent_result=lambda task: None,
     )
     engine = SimpleNamespace(
-        _build_tool_availability_context=lambda: availability, _build_tool_execution_context=lambda task: None
+        _build_tool_availability_context=lambda: availability,
+        _build_tool_execution_context=lambda task: ToolExecutionContext(),
     )
     invocation = ToolInvocation(
         tool_name="subagent",
         arguments={"task": "synthetic", "tools": requested},
         metadata={"focus_scope_id": "group:dispatch"} if case == "focus_alias" else {},
     )
-    result = await subagent.handle_tool(BuiltinToolRuntimeContext(engine, runtime), invocation)
+    planned = [search] if case == "unplanned" else available
+    context = ToolExecutionContext(planned_tools={spec.name: spec for spec in planned})
+    result = await subagent.handle_tool(BuiltinToolRuntimeContext(engine, runtime), invocation, context)
     assert result.success
     await runtime._subagent_tasks.get("subagent-1").asyncio_task
     runtime._tool_registry.list_tools.assert_awaited_once_with(availability)

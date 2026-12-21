@@ -29,7 +29,7 @@ def test_normal_gemini_selects_one_candidate_without_mixing_text_reasoning_or_to
                         types.Part(text="乙句"),
                         types.Part(function_call=types.FunctionCall(name="first_tool", args={"n": 1})),
                     ]
-                )
+                ),
             ),
             types.Candidate(
                 content=types.Content(

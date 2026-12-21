@@ -490,7 +490,9 @@ async def test_cancelled_tool_await_finally_end_cycle_starts_no_pressure_work(mo
     assert task.cancelled() and task.cancelling() == 1
     normal_cleanup.assert_awaited_once()
     assert normal_cleanup.await_args.kwargs == {
-        "enable_compaction": enable_compaction, "enable_learning": False, "suppress_snapshots": False,
+        "enable_compaction": enable_compaction,
+        "enable_learning": False,
+        "suppress_snapshots": False,
     }
     runtime._log_cycle_completed.assert_called_once()
     worker.assert_not_called()

@@ -47,10 +47,13 @@ async def test_recovery_excludes_owned_controls_before_hooks(recovery, monkeypat
     calls = []
 
     class Hooks:
+        def has_hook_handlers(self, name):
+            return name == "maisaka.planner.before_request"
+
         async def invoke_hook(self, name, **kwargs):
             calls.append(name)
             assert all("plugin_proactive_task" not in str(item) for item in kwargs["items"])
-            return SimpleNamespace(kwargs=kwargs)
+            return SimpleNamespace(modified=False, kwargs=kwargs)
 
     monkeypatch.setattr(group._service, "_get_runtime_manager", lambda: Hooks())
     await group._recover_context([])
@@ -70,8 +73,11 @@ async def test_real_im_control_quote_remains_owned(recovery, monkeypatch, rewrit
     seen = []
 
     class Hooks:
+        def has_hook_handlers(self, name):
+            return name == "maisaka.planner.before_request"
+
         async def invoke_hook(self, name, **kwargs):
-            raw = kwargs["items"]
+            raw = copy.deepcopy(kwargs["items"])
             index = next(
                 i for i, item in enumerate(raw) if quote in "".join(p.get("text", "") for p in item.get("parts", []))
             )
@@ -86,14 +92,17 @@ async def test_real_im_control_quote_remains_owned(recovery, monkeypatch, rewrit
                 )
             elif rewrite == "content":
                 raw[index]["parts"][0]["text"] = "Changed synthetic text"
-            return SimpleNamespace(kwargs=kwargs)
+            return SimpleNamespace(modified=rewrite != "none", kwargs={**kwargs, "items": raw})
 
     monkeypatch.setattr(group._service, "_get_runtime_manager", lambda: Hooks())
-    if rewrite in ["none", "duplicate"]:
-        # Duplicate IDs are rejected at protocol decoding; the original survives.
+    if rewrite == "none":
         await group._service.chat_loop_step([message], prepare_focus_compaction=True, tool_definitions=[])
-        assert seen
+    elif rewrite == "duplicate":
+        with pytest.raises(ValueError, match="重复 item_id"):
+            await group._service.chat_loop_step([message], prepare_focus_compaction=True, tool_definitions=[])
     else:
         with pytest.raises(FocusRecoveryError):
             await group._service.chat_loop_step([message], prepare_focus_compaction=True, tool_definitions=[])
+    assert len(seen) == 1
+    assert message.processed_plain_text == quote
     assert state.planner == state.summaries == []

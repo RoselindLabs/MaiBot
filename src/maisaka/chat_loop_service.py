@@ -1,6 +1,7 @@
 """Maisaka 对话循环服务。"""
 
 from contextlib import nullcontext
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence, TypedDict, cast

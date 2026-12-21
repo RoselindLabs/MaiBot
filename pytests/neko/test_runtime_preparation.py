@@ -3,8 +3,10 @@
 from copy import deepcopy
 
 import pytest
+import tomlkit
 
-from src.config.config_upgrade_hooks import apply_config_upgrade_hooks
+from src.host.config import config_from_bot, config_path, load_host_config, save_host_config
+from src.host.config_migration import plan_host_settings
 from neko_prepare_1318 import split_attention_drift
 
 
@@ -15,10 +17,9 @@ from neko_prepare_1318 import split_attention_drift
         ({"host": ["127.0.0.3"], "port": 18235}, {"host": ["127.0.0.3"], "port": 18235}),
         ({"port": 18236}, {"host": ["127.0.0.2"], "port": 18236}),
         ({"host": ["127.0.0.4"]}, {"host": ["127.0.0.4"], "port": 18234}),
-        ({"host": [], "port": 0}, {"host": [], "port": 0}),
     ],
 )
-def test_http_migration_preserves_explicit_fields_and_unrelated_settings(existing_http, expected_http):
+def test_http_migration_preserves_explicit_fields_and_unrelated_settings(tmp_path, existing_http, expected_http):
     config = {
         "webui": {"host": "127.0.0.2", "port": 18234, "enabled": True},
         "personality": {"personality_core": "synthetic unchanged persona"},
@@ -28,16 +29,39 @@ def test_http_migration_preserves_explicit_fields_and_unrelated_settings(existin
     }
     if existing_http is not None:
         config["http"] = existing_http
-    original = deepcopy(config)
-    migrated = apply_config_upgrade_hooks(config, "bot_config.toml", "8.15.59", "8.15.62")
-    assert migrated.migrated
-    assert migrated.data["http"] == expected_http
-    assert migrated.data["webui"] == {"enabled": True}
-    for section in ("personality", "model_task_config", "capabilities", "desktop_pet"):
-        assert migrated.data[section] == original[section]
-    again = apply_config_upgrade_hooks(migrated.data, "bot_config.toml", "8.15.62", "8.15.62")
-    assert not again.migrated
-    assert again.data == migrated.data
+    # Host adopts the bindings before the workspace transaction strips the Bot fields.
+    path = tmp_path / "config" / "bot_config.toml"
+    path.parent.mkdir()
+    original = tomlkit.dumps(config).encode("utf-8")
+    path.write_bytes(original)
+    save_host_config(tmp_path, config_from_bot(path))
+    assert path.read_bytes() == original
+    adopted = load_host_config(tmp_path)
+    assert adopted.webui_enabled is True
+    assert adopted.hosts == expected_http["host"]
+    assert adopted.port == expected_http["port"]
+
+    host_path = config_path(tmp_path)
+    host = tomlkit.parse(host_path.read_text(encoding="utf-8"))
+    bot = tomlkit.parse(original.decode("utf-8"))
+    plan_host_settings(host_path, host, {path: bot})
+    assert bot.unwrap() == {k: v for k, v in config.items() if k not in {"http", "webui"}}
+    assert host["webui"]["hosts"] == adopted.hosts
+    assert host["webui"]["port"] == adopted.port
+    before = host.unwrap(), bot.unwrap()
+    plan_host_settings(host_path, host, {path: bot})
+    assert (host.unwrap(), bot.unwrap()) == before
+
+
+@pytest.mark.parametrize("http,field", [({"host": [], "port": 0}, "hosts"), ({"port": 0}, "port")])
+def test_http_migration_rejects_explicit_invalid_bindings(tmp_path, http, field):
+    path = tmp_path / "bot_config.toml"
+    config = {"webui": {"host": "127.0.0.2", "port": 18234}, "http": http}
+    original = tomlkit.dumps(config).encode("utf-8")
+    path.write_bytes(original)
+    with pytest.raises(ValueError, match=rf"webui\.{field}"):
+        config_from_bot(path)
+    assert path.read_bytes() == original
 
 
 def test_new_version_does_not_enable_native_files_or_desktop_handoff():

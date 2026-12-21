@@ -39,7 +39,8 @@
 - **N04/N11/N15/N16/N18/N21 port**：接入轻量检查点、知识包可见范围、同步历史构造和新版监控订阅。保留内部压力回收、补判 20 秒、失败等新输入、普通会话最多两次打断、进度与派发归属及按授权声明工具。
 - **N07/N08/N22/N24 port**：按实际请求结算用量，保留脱敏诊断、任务内三态备用、原分工与缓存零值语义。模型保存同时校验任务和目录修订，跨实例保护自定义备用引用。
 - **N09/N20 port**：在新编解码及请求期限内保留媒体协商和双端 32 MiB 上限；逐会话调度仍要求显式开启日程。
-- **N05/N06/N10/N12/N13/N19/N25 keep**：继续保留可信工具显式授权、uv 来源定位、GIF 边界、三语摘录授权、回传合并、同源检查和单份 CodeMirror View `6.43.15`。N17 保持撤回。
+- **N12/N19 port**：摘录工具须匹配 Planner 请求时的工具来源；保留 Host 同源检查，旧监听地址随首次接管迁移，显式 HTTP 字段优先。
+- **N05/N06/N10/N13/N25 keep**：继续保留可信工具显式授权、uv 来源定位、GIF 边界、回传合并和单份 CodeMirror View `6.43.15`。N17 保持撤回。
 - **N14 port**：仅更新宿主、Dashboard、SDK，继承工作流全部归档。部署须使用同提交维护版 Dashboard 制品和配套环境。首次启动升级数据库前先停写并保留完整 `data/a-memorix` 和主库；旧版无法打开新版记忆库，回退需配套恢复。
 
 ## 运行行为与配置
@@ -147,7 +148,7 @@ N08只扩展目标筛选，不改PROHIBITED_CONTENT、显式单模型、流式�
 | N15 bounded-steering | 普通群私显式开启有限消息打断：`src/maisaka/runtime.py::PlannerInterruptController`、`src/maisaka/reasoning_engine.py`、配置说明`src/config/official_configs.py` | `pytests/neko/test_bounded_steering.py`实际循环、准备竞态、取消/失败清理、关闭开关；`pytests/maisaka/test_planner_interrupt.py` | 上游覆盖群私两次上限，跨重请求且保留排队输入与外部取消；共享Focus合同不变 |
 | N16 planner-progress | 请求局部进度：`src/llm_models/{request_progress,utils_model}.py`、`src/maisaka/{reasoning_engine,focus/group_runtime}.py`；UI：`dashboard/src/routes/monitor/maisaka-monitor.tsx`的`StageStatusContent`/`ToolExecutionElapsed` | `pytests/neko/test_planner_progress.py`并发隔离、完成/取消清理、观察失败不影响请求 | 上游展示请求/重试/候选切换及实时耗时，保原超时/候选策略 |
 | N18 focus-subagents | 共享Focus子代理观察归属：`src/maisaka/builtin_tool/subagent.py`、`src/maisaka/monitor/{events,event_store}.py`、`src/webui/routers/websocket/unified.py`；UI：`dashboard/src/lib/maisaka-monitor-client.ts`及`dashboard/src/routes/monitor/{use-maisaka-monitor,subagent-panel-state,subagent-panel,maisaka-monitor}` | `pytests/neko/test_focus_subagents.py`、`dashboard/src/routes/monitor/use-maisaka-monitor.test.ts`；成员/调用精确关联、停止/改组/重启、实时和历史回放 | 上游覆盖不可变派发归属与成员身份、历史精确关联及跨成员任务碰撞，且保执行与权限边界 |
-| N19 host-origin | Host来源检查：`src/host/{proxy,webui,sessions}.py` | `pytests/neko/test_host_origin.py`；Host写入口及Worker代理保同源与缺Origin兼容 | 上游提供等价来源限制且保cookie/Host写标记合同 |
+| N19 host-origin | Host 来源及首次接管监听设置：`src/host/{config,proxy,webui,sessions}.py` | `pytests/neko/test_host_origin.py`、`test_runtime_preparation.py`；Host 写入口及 Worker 代理保同源与缺 Origin 兼容 | 上游提供等价来源限制、兼容旧监听字段且保 cookie/Host 写标记合同 |
 | N20 schedule-opt-in | 官方日程显式启用：`src/config/official_configs.py`、`src/maisaka/builtin_tool/__init__.py`、`src/services/schedules/{service,repository}.py` | `pytests/neko/test_schedule_opt_in.py`；默认不发现/加载/写入/投递，保留旧事项 | 上游提供等价默认关闭能力开关，并明确选择迁移日程职责 |
 | N21 tool-discovery | 授权内渐进发现：`capabilities.tool_search_inject_top_level` 默认 `true`；关闭它或保留已开启的 `experimental.tool_search_tail_loading` 时沿末尾加载。显式开启 `capabilities.load_all_tools` 才向 Action 阶段直接声明所有获准工具。Focus 先按本轮实际声明识别未加载工具，再校验目标成员。入口：`src/maisaka/{reasoning_engine,runtime,tool_discovery,focus/tools,focus/group_runtime,builtin_tool/tool_search}.py`、`src/config/official_configs.py` | `pytests/maisaka/test_tool_discovery.py` 普通/Focus、模式切换、全量声明及成员路由；`test_focus_group_runtime.py` 真实请求与工具批次 | 上游提供等价的授权内发现声明、Focus 未加载提示及成员路由，保显式选择 |
 | N22 model-routing | 原任务槽及职责：`src/config/{model_configs,default_model_config}.py`、`src/services/service_task_resolver.py`、`src/emoji_system/emoji_manager.py`、`src/maisaka/{tool_result_condenser,memory/heuristic_injector}.py`、`src/webui/services/ai_search_agent.py`和Dashboard模型任务 | 模型模板迁移、`pytests/plugin_runtime/test_llm_capability_model_args.py`、工具压缩/前端任务回归 | 上游恢复同等路由或用户另行选择新模型职责及迁移 |

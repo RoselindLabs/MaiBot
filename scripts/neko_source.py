@@ -69,7 +69,7 @@ def main():
             "import neko_pytest_guard;import maibot_sdk;"
             "import src.maisaka.builtin_tool.reply as reply;"
             "import src.maisaka.context.compaction as compaction;"
-            "import src.chat.replyer.maisaka_generator_base as generator;"
+            "import src.chat.replyer.maisaka_generator as generator;"
             "import src.plugin_runtime.component_query as query;"
             "from src.plugin_runtime.transport.base import MAX_FRAME_SIZE;"
             "from src.llm_models.gemini_failure_diagnostics import gemini_failure_diagnostic;"

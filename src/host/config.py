@@ -158,11 +158,12 @@ def config_from_bot(bot_config_path: Path) -> HostConfig:
     webui = data.get("webui", {})
     if not isinstance(http, dict) or not isinstance(webui, dict):
         raise ValueError(f"{bot_config_path}: http 与 webui 必须是配置节")
-    hosts = http.get("host", DEFAULT_HOSTS)
+    # NEKO: N19 host-origin — 首次接管保留旧监听地址，显式 HTTP 字段逐项优先并照常校验。
+    hosts = http.get("host", webui.get("host", DEFAULT_HOSTS))
     return _validate({"webui": {
         "enabled": webui.get("enabled", True),
         "hosts": [hosts] if isinstance(hosts, str) else hosts,
-        "port": http.get("port", DEFAULT_PORT),
+        "port": http.get("port", webui.get("port", DEFAULT_PORT)),
         "public_base_url": data.get("files", {}).get("transfer_base_url", ""),
         "secure_cookie": webui.get("secure_cookie", False),
         "anti_crawler_mode": webui.get("anti_crawler_mode", "basic"),

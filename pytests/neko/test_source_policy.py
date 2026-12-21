@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_all_registered_source_bytes_match():
     manifest = json.loads((ROOT / "neko-patches.json").read_text(encoding="utf-8"))
-    assert len(manifest["sources"]) == 65
+    assert len(manifest["sources"]) == 66
     for name, digest in manifest["sources"].items():
         assert hashlib.sha256((ROOT / name).read_bytes()).hexdigest() == digest, name
 

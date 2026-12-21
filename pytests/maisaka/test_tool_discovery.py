@@ -213,7 +213,11 @@ async def test_subagent_cannot_grant_or_invoke_replacement_tool(monkeypatch):
 
 def append_search(chat, result):
     call = FunctionCallItem(meta=ContextItemMeta.create(logical_turn_id="turn"), tool_call=ContextToolCall(call_id="search-1", func_name="tool_search", args_json=b'{"query":"plugin_query"}'))
-    message = ToolResultMessage(content=result.get_history_content(), timestamp=datetime.now(), tool_call_id="search-1", logical_turn_id="turn", tool_name="tool_search", success=result.success)
+    # 顶层声明模式的正文是可读提示，实际执行链通过结果元数据保留匹配工具名。
+    message = ToolResultMessage(
+        content=result.get_history_content(), timestamp=datetime.now(), tool_call_id="search-1",
+        logical_turn_id="turn", tool_name="tool_search", success=result.success, metadata=dict(result.metadata),
+    )
     chat._chat_history.extend([ModelOutputContextMessage(call), message])
     return call, message
 

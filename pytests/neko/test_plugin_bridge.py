@@ -168,7 +168,6 @@ async def test_tts_segments_survive_host_quote_and_visibility_chain(engine, monk
             ]
         ),
     )
-    engine._runtime.record_planner_reply = Mock()
     payloads, observed, sent_flags = [], [], []
 
     async def capture_send(**kwargs):
@@ -176,12 +175,15 @@ async def test_tts_segments_survive_host_quote_and_visibility_chain(engine, monk
         message = _message(f"sent-{len(payloads)}")
         message.raw_message = kwargs["message_sequence"]
         message.processed_plain_text = kwargs["processed_plain_text"]
+        assert kwargs["reply_message"] is target
+        assert kwargs["sync_to_maisaka_history"]
+        reference = kwargs["quote_message"] if kwargs["quote_message"] is not None else target
         await reply.send_service._prepare_message_for_platform_io(
             message,
             typing=False,
             set_reply=kwargs["set_reply"],
-            reply_message_id=kwargs["reply_message"].message_id,
-            reply_message=kwargs["reply_message"],
+            reply_message_id=reference.message_id,
+            reply_message=reference,
         )
         segments = PluginMessageUtils._message_sequence_to_dict(message.raw_message)
         payloads.append(segments)

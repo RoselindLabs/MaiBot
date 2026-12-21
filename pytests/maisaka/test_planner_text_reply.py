@@ -256,7 +256,7 @@ async def test_reply_target_is_fixed_before_request_and_refreshed_next_round(eng
 
 @pytest.mark.asyncio
 async def test_normal_tools_use_supplement_but_focus_provider_keeps_reply(engine):
-    definitions, _ = await engine._build_action_tool_definitions()
+    definitions, _ = await engine._build_action_tool_definitions(CycleRuntimeState(), engine._runtime._chat_history)
     by_name = {item["name"]: item for item in definitions}
     assert "reply" not in by_name
     assert "set_reply_options" not in by_name
@@ -324,7 +324,8 @@ def test_prompt_and_tail_reminder_follow_experimental_switch(monkeypatch, locale
 @pytest.mark.asyncio
 async def test_disabled_mode_restores_reply_tool_and_does_not_send_text(engine, monkeypatch):
     monkeypatch.setattr(global_config.experimental, "passive_replyer", False)
-    definitions, _ = await engine._build_action_tool_definitions()
+    state = CycleRuntimeState()
+    definitions, _ = await engine._build_action_tool_definitions(state, engine._runtime._chat_history)
     names = {item["name"] for item in definitions}
     assert "reply" in names
     assert "set_reply_options" not in names
@@ -332,13 +333,12 @@ async def test_disabled_mode_restores_reply_tool_and_does_not_send_text(engine, 
     monkeypatch.setattr(reply_module, "execute_reply", execute)
     passive_execute = AsyncMock()
     monkeypatch.setattr(engine_module, "execute_reply", passive_execute)
-    state = CycleRuntimeState()
     assert await _act(engine, _response(), state)
     assert state.cycle_end.reason == "planner_no_tool_end"
     passive_execute.assert_not_awaited()
     _, _, _, results = await engine._handle_tool_calls(
         [ToolCall("normal", "reply", {"msg_id": "original", "chat_anlyze": "回复指导"})],
-        "", SimpleNamespace(), CycleRuntimeState(),
+        "", SimpleNamespace(), state,
     )
     assert results[0]["success"]
     execute.assert_awaited_once()
@@ -420,7 +420,6 @@ async def test_shared_reply_service_preserves_extensions_attachments_and_send_co
         outcomes.insert(0, _message("sent-picture"))
     send = AsyncMock(side_effect=outcomes)
     monkeypatch.setattr(reply_module.send_service, "_send_to_target_with_message", send)
-    engine._runtime.record_planner_reply = Mock()
     guidance_key = "reply_intent" if supplemented else "chat_anlyze"
     arguments = {
         "msg_id": target.message_id,
@@ -450,7 +449,8 @@ async def test_shared_reply_service_preserves_extensions_attachments_and_send_co
         context, arguments, call_id="execution", target_message=target, supplement_runner=supplement_runner,
     )
 
-    assert result.success is (not failure)
+    # 首段正文已确认，后续空回执保留部分成功；发送异常仍走失败路径。
+    assert result.success is (failure != "exception")
     generator.generate_reply_with_context.assert_awaited_once()
     request = generator.generate_reply_with_context.call_args.kwargs
     assert request["reply_message"] is (None if supplemented else target)
@@ -481,10 +481,15 @@ async def test_shared_reply_service_preserves_extensions_attachments_and_send_co
     confirmed = [item for item in receipt["send_results"] if item["success"]]
     assert [item["message_id"] for item in confirmed] == expected_ids
     assert [item["text"] for item in confirmed] == expected_ids
-    if failure:
-        engine._runtime.record_planner_reply.assert_not_called()
-    else:
-        engine._runtime.record_planner_reply.assert_called_once()
+    assert all(call.kwargs["sync_to_maisaka_history"] for call in send.await_args_list)
+    assert [item["success"] for item in receipt["send_results"]] == (
+        [True] * len(expected_ids) + ([False] if failure == "empty_receipt" else [])
+    )
+    if result.success:
+        segments = result.structured_content["reply_segments"]
+        assert segments == [item["segment"] for item in result.metadata["send_results"] if item["success"]]
+        assert segments[int(supplemented):] == (["第一段"] if failure else ["第一段", "第二段"])
+        assert result.structured_content["reply_text"] == "".join(segments)
 
 
 @pytest.mark.asyncio

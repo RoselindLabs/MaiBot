@@ -202,6 +202,9 @@ class ChatServices:
     search_deferred_tool_specs = MaisakaHeartFlowChatting.search_deferred_tool_specs
     discover_deferred_tools = MaisakaHeartFlowChatting.discover_deferred_tools
 
+    def _is_focus_mode_active_for_current_chat(self) -> bool:
+        return self._focus_group is not None
+
     def __init__(self, sid: str, group: FocusGroupRuntime, trace: List[Any]) -> None:
         self.session_id = sid
         self.session_name = "聊天 " + sid
@@ -740,7 +743,11 @@ async def test_failed_compaction_continues_to_planner_in_same_turn(setup_group, 
     monkeypatch.setattr(group, "_build_references", AsyncMock(return_value=[]))
     await group._run_turn()
     planner.assert_awaited_once()
-    assert [message.processed_plain_text for message in planner.await_args.args[0]] == ["2", "3", "4", "5", "6"]
+    builder.assert_awaited_once()
+    retained = planner.await_args.args[0]
+    # 刷新历史会给 Planner 文本添加时间和发言者前缀，原始消息仍应逐条保留。
+    assert [message.original_message.processed_plain_text for message in retained] == ["2", "3", "4", "5", "6"]
+    assert all(message.processed_plain_text.endswith(message.original_message.processed_plain_text) for message in retained)
     assert not group._failed
     assert group._considered == {"A": 6}
 
@@ -1069,6 +1076,8 @@ async def test_nested_schema_refs_survive_session_id_wrapping_and_schema_union(s
 @pytest.mark.asyncio
 async def test_same_name_from_different_providers_keeps_routes_distinct(setup_group):
     group, members, trace = setup_group
+    # Registry identity comes from the registered provider, even when a spec has its own label.
+    members["B"].provider.provider_name = "other-provider"
     members["B"].provider.specs[0].provider_name = "other-provider"
     await group.tools.refresh()
     b_name = next(

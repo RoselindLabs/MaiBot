@@ -22,8 +22,9 @@
 <a id="integration-150"></a>
 ## 2026-12-21：1.5.0 源码合并
 
-- 合并官方 `63208b6c2`，保留维护历史。原生成器基类的合同迁到 `maisaka_generator.py`，新增 `src/config/versions.py` 登记，共 65 项。归档 23 个官方工作流，仅保留 `neko-ci.yml` 活动。
+- 合并官方 `63208b6c2`，保留维护历史。原生成器基类的合同迁到 `maisaka_generator.py`，新增 `src/config/versions.py` 和 `src/host/config.py` 登记，共 66 项。归档 23 个官方工作流，仅保留 `neko-ci.yml` 活动。
 - 主库新增图片原件缺失时间，记忆元库升级至 34。此次只集成源码，未运行生产迁移或切换实例。
+- Windows Python 3.12.14、SDK 2.24.0、固定 TTS 夹具下标准门禁 960 项通过，另测 Planner 打断与私密画面隔离 12 项通过。维护脚本及测试 Ruff 检查通过。Dashboard 冻结安装后模型、导入和监控 25 个文件共 381 项通过，生产构建成功；未执行 Linux CI 或浏览器实测。
 
 <a id="judge-1410"></a>
 ## 2026-12-12：N11 Planner 动作补判延长至 20 秒

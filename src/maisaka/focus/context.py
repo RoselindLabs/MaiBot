@@ -26,6 +26,7 @@ from src.common.data_models.message_component_data_model import (
 from src.config.config import PROJECT_ROOT
 from src.llm_models.payload_content import context_item as items
 from src.maisaka.context.compaction import ContextSummaryMessage
+from src.maisaka.visual.emoji_image_cache import emoji_image_cache
 from src.maisaka.context.messages import (
     ComplexSessionMessage,
     ContentContextMessage,
@@ -128,6 +129,17 @@ def _decode(value: Any) -> Any:
     if not isinstance(value, dict):
         return value
     if value.get("kind") == "image_ref":
+        # NEKO: N11 focus-recovery — 保留内存中的视觉内容，恢复时沿用表情尺寸限制。
+        if "inline_bytes" in value:
+            from src.maisaka.context.messages import _encode_image_for_context, _guess_image_format
+
+            raw = b64decode(value["inline_bytes"], validate=True)
+            if value.get("emoji"):
+                return emoji_image_cache.get(sha256(raw).hexdigest(), raw)
+            image_format = _guess_image_format(raw)
+            if image_format:
+                fmt, encoded = _encode_image_for_context(raw, image_format)
+                return items.ContextImagePart(image_format=fmt, image_base64=encoded)
         image_hash = str(value.get("hash") or "")
         label = str(value.get("content") or "").strip()
         text = f"[图片 {image_hash}]" if not label else f"[图片 {image_hash}] {label}"
@@ -168,6 +180,10 @@ def _encode_content_context_message_for_checkpoint(message: ContentContextMessag
                         "content": component.content.strip() or component.format_name,
                     }
                 )
+                # NEKO: N11 focus-recovery — 内存组件也会自动生成哈希，不能据此推断原件已落盘。
+                if component.binary_data:
+                    encoded_parts[-1]["inline_bytes"] = b64encode(component.binary_data).decode("ascii")
+                    encoded_parts[-1]["emoji"] = isinstance(component, EmojiComponent)
             elif isinstance(component, EmojiComponent):
                 encoded_parts.append(_encode(items.ContextTextPart(component.content.strip() or "[表情包]")))
             else:
